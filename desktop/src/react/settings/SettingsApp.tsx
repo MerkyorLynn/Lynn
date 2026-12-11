@@ -309,7 +309,7 @@ async function performSettingsInit() {
       const locale = cfg.locale || 'zh-CN';
       await i18n.load(locale);
     } catch {
-      try { await i18n.load('zh-CN'); } catch { /* i18n fallback failed, continue */ }
+      try { await i18n.load(i18n.locale || 'zh-CN'); } catch { /* i18n fallback failed, continue */ }
     }
 
     await refreshSettingsSurface({ avatars: true });
