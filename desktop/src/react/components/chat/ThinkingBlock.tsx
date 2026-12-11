@@ -4,6 +4,8 @@
 
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { hanaFetch } from '../../hooks/use-hana-fetch';
+import { useI18n } from '../../hooks/use-i18n';
+import { currentLocale } from '../../utils/locale';
 import { resolveUiI18nText } from '../../utils/ui-i18n';
 import styles from './Chat.module.css';
 
@@ -29,20 +31,8 @@ const MAX_TRANSLATE_CHUNKS = 8;       // #29: cap total chunks (≈ 20K char abs
 const CJK_CHARS = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
 const LATIN_CHARS = /[A-Za-z]{4,}/;
 
-function resolveTranslateTarget(): { label: string; isAlreadyTarget: (text: string) => boolean } {
-  const locale = (() => {
-    try {
-      return String(
-        (window as unknown as { i18n?: { locale?: string } }).i18n?.locale
-        || document.documentElement?.lang
-        || navigator.language
-        || 'zh',
-      ).toLowerCase();
-    } catch {
-      return 'zh';
-    }
-  })();
-
+function resolveTranslateTarget(locale: string): { label: string; isAlreadyTarget: (text: string) => boolean } {
+  locale = locale.toLowerCase();
   if (locale.startsWith('zh-tw') || locale.startsWith('zh-hk') || locale.startsWith('zh-hant')) {
     return { label: '繁体中文', isAlreadyTarget: (text) => /[\u3400-\u9fff]/.test(text) };
   }
@@ -66,6 +56,8 @@ function formatElapsed(ms: number): string {
 }
 
 export const ThinkingBlock = memo(function ThinkingBlock({ content, sealed, modelLabel, isLocalProvider }: Props) {
+  const { locale } = useI18n();
+  const effectiveLocale = locale || currentLocale();
   // Keep raw provider thinking opt-in. Some providers stream internal thoughts in
   // English, so default-collapsing prevents that text from reading like the answer.
   const [explicitOpen, setExplicitOpen] = useState<boolean | null>(null);
@@ -84,7 +76,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ content, sealed, mode
   // can be long or English. Keep it collapsed unless the user explicitly opens it.
   const open = explicitOpen ?? false;
   const toggle = useCallback(() => setExplicitOpen(v => !(v ?? false)), []);
-  const translateTarget = useMemo(resolveTranslateTarget, []);
+  const translateTarget = useMemo(() => resolveTranslateTarget(effectiveLocale), [effectiveLocale]);
   const shouldOfferTranslate = sealed
     && !!content
     && (LATIN_CHARS.test(content) || CJK_CHARS.test(content))
@@ -120,7 +112,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ content, sealed, mode
     if (isLocalProgressThinking && elapsed >= 8_000) return resolveUiI18nText('thinking.localOrganizingAnswer');
     if (elapsed >= 8_000) return resolveUiI18nText('thinking.organizingAnswer');
     return resolveUiI18nText('thinking.active');
-  }, [elapsed, isLocalColdStartThinking, isLocalModelThinking, isLocalProgressThinking, sealed]);
+  }, [effectiveLocale, elapsed, isLocalColdStartThinking, isLocalModelThinking, isLocalProgressThinking, sealed]);
 
   const fallbackBody = useMemo(() => {
     if (sealed || content.trim()) return '';
@@ -130,7 +122,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ content, sealed, mode
       return resolveUiI18nText('thinking.localStillGenerating');
     }
     return resolveUiI18nText('thinking.localGenerating');
-  }, [content, elapsed, isLocalModelThinking, sealed]);
+  }, [content, effectiveLocale, elapsed, isLocalModelThinking, sealed]);
 
   const handleTranslateThinking = useCallback(async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
