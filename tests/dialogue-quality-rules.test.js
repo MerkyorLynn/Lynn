@@ -306,6 +306,8 @@ describe("dialogue quality rules", () => {
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛打了2场，Alpha 1:1 Beta。" })).toBe("");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：7场结束，Alpha 4比3 Beta。" })).toBe("");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛已经结束。\n- 共打了 5 场\n- Alpha 以总比分 4∶1 战胜 Beta，夺得总冠军。" })).toBe("");
+    expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛共打了 **5 场**，最终总比分：\n\n**Alpha 4–1 Beta**\n以下是各场比分。" })).toBe("");
+    expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛共打了 5 场，最终总比分：\n| 第五场 | Alpha 110–104 Beta |" })).toBe("nba-finals-answer-missing-series-summary");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：6场结束，Alpha 4-1 Beta。" })).toBe("nba-finals-answer-missing-series-summary");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：5场结束，Alpha 110-104 Beta。" })).toBe("nba-finals-answer-missing-series-summary");
     expect(additionalDialogueQualityReason({ ...task, text: "系列赛共进行 **5 场**，Alpha 以 **4 胜 1 负** 夺冠。" })).toBe("");

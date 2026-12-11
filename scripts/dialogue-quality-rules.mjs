@@ -395,13 +395,14 @@ export function additionalDialogueQualityReason({ category, prompt, text, hasToo
     return "a-share-anomaly-answer-missing-sample-boundary";
   }
   if (/NBA.*总决赛/iu.test(String(prompt || "")) && /几场|总比分/u.test(String(prompt || ""))) {
-    const seriesText = rawText.replaceAll("**", "").replaceAll("∶", "：");
+    const seriesText = rawText.replaceAll("**", "").replaceAll("∶", "：")
+      .replace(/((?:总比分|大比分)[：:])(?:[ \t]*\r?\n){1,2}[ \t]*(?=[^|\r\n \t])/gu, "$1 ");
     const headline = seriesText.match(/总决赛[^\n]{0,80}?(?<!\d)(\d{1,2})\s*[-–—:：比]\s*(\d{1,2})(?!\d)[^\n]{0,50}?(\d{1,2})\s*场/u);
     const countFirst = seriesText.match(/总决赛[^\n]{0,80}?(?<!\d)(\d{1,2})\s*场[^\n]{0,50}?(?<!\d)(\d{1,2})\s*[-–—:：比]\s*(\d{1,2})(?!\d)/u);
     const hasHeadlineTotal = (headline && Number(headline[1]) + Number(headline[2]) === Number(headline[3]))
       || (countFirst && Number(countFirst[2]) + Number(countFirst[3]) === Number(countFirst[1]));
     const hasWinLossSummary = /(?:总比分|大比分|系列赛|总决赛)[\s\S]{0,120}\d+\s*胜\s*\d+\s*负/u.test(seriesText);
-    const hasNamedSeriesScore = /(?:总比分|大比分|系列赛|夺冠|赢得|获胜).{0,45}\d+\s*[-–—:：比]\s*\d+|\d+\s*[-–—:：比]\s*\d+.{0,30}(?:总比分|大比分|系列赛|夺冠|赢得|获胜)/u.test(seriesText);
+    const hasNamedSeriesScore = /(?:总比分|大比分|系列赛|夺冠|赢得|获胜).{0,45}(?<!\d)[0-4]\s*[-–—:：比]\s*[0-4](?!\d)|(?<!\d)[0-4]\s*[-–—:：比]\s*[0-4](?!\d).{0,30}(?:总比分|大比分|系列赛|夺冠|赢得|获胜)/u.test(seriesText);
     if (!/(?:\d+|[一二三四五六七八九十]+)\s*场/u.test(seriesText) || !(hasHeadlineTotal || hasWinLossSummary || hasNamedSeriesScore)) {
       return "nba-finals-answer-missing-series-summary";
     }
