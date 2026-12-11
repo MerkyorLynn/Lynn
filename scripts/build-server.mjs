@@ -115,11 +115,10 @@ if (!fs.existsSync(cachedNodeBin)) {
   if (!expectedHash || actualHash !== expectedHash) throw new Error(`[build-server] Node archive checksum mismatch: ${filename}`);
 
   if (isWin) {
-    // 跨平台兼容：macOS/Linux 上用 unzip，Windows 上用 powershell
     if (process.platform === "win32") {
-      execSync(`powershell -command "Expand-Archive -Path '${cachedArchive}' -DestinationPath '${cacheDir}' -Force"`, { stdio: "inherit" });
+      execFileSync("tar.exe", ["-xf", cachedArchive, "-C", cacheDir], { stdio: "inherit", windowsHide: true });
     } else {
-      execSync(`unzip -o -q "${cachedArchive}" -d "${cacheDir}"`, { stdio: "inherit" });
+      execFileSync("unzip", ["-o", "-q", cachedArchive, "-d", cacheDir], { stdio: "inherit" });
     }
   } else {
     execSync(`tar xzf "${cachedArchive}" -C "${cacheDir}"`, { stdio: "inherit" });

@@ -44,14 +44,7 @@ async function download(url, outputPath) {
 
 async function extractZip(zipPath, outputDir) {
   if (process.platform === "win32") {
-    const escapedZip = zipPath.replaceAll("'", "''");
-    const escapedOutput = outputDir.replaceAll("'", "''");
-    await execFileAsync("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedOutput}' -Force`,
-    ], { windowsHide: true });
+    await execFileAsync("tar.exe", ["-xf", zipPath, "-C", outputDir], { windowsHide: true });
     return;
   }
   await execFileAsync("unzip", ["-q", zipPath, "-d", outputDir]);

@@ -15,14 +15,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const VENDOR_DIR = path.join(ROOT, "vendor", "git-portable");
 
-// MinGit-busybox 版本和下载 URL（busybox 变体自带 sh.exe，不需要用户额外装 Git）
+// MinGit-busybox 版本和下载 URL（包含 Git 和 BusyBox，可独立运行）
 const MINGIT_VERSION = "2.47.1";
 const MINGIT_URL = `https://github.com/git-for-windows/git/releases/download/v${MINGIT_VERSION}.windows.1/MinGit-${MINGIT_VERSION}-busybox-64-bit.zip`;
 const ZIP_PATH = path.join(ROOT, "vendor", `mingit-${MINGIT_VERSION}.zip`);
+const gitExecutable = path.join(VENDOR_DIR, "cmd", "git.exe");
+const busyboxExecutable = path.join(VENDOR_DIR, "mingw64", "bin", "busybox.exe");
 
 async function main(): Promise<void> {
   // 已存在则跳过
-  if (fs.existsSync(path.join(VENDOR_DIR, "cmd", "git.exe"))) {
+  if (fs.existsSync(gitExecutable) && fs.existsSync(busyboxExecutable)) {
     console.log(`[download-git-portable] MinGit ${MINGIT_VERSION} already present, skipping.`);
     return;
   }
@@ -31,17 +33,14 @@ async function main(): Promise<void> {
 
   // 下载
   console.log(`[download-git-portable] Downloading MinGit ${MINGIT_VERSION}...`);
-  execFileSync("curl", ["-L", "-o", ZIP_PATH, MINGIT_URL], { stdio: "inherit" });
+  execFileSync("curl", ["--fail", "--location", "--output", ZIP_PATH, MINGIT_URL], { stdio: "inherit" });
 
   // 解压
   console.log("[download-git-portable] Extracting...");
   fs.mkdirSync(VENDOR_DIR, { recursive: true });
 
   if (process.platform === "win32") {
-    execFileSync("powershell.exe", [
-      "-NoProfile", "-NonInteractive", "-Command",
-      `Expand-Archive -Path '${ZIP_PATH}' -DestinationPath '${VENDOR_DIR}' -Force`,
-    ], { stdio: "inherit", windowsHide: true });
+    execFileSync("tar.exe", ["-xf", ZIP_PATH, "-C", VENDOR_DIR], { stdio: "inherit", windowsHide: true });
   } else {
     execFileSync("unzip", ["-o", "-q", ZIP_PATH, "-d", VENDOR_DIR], { stdio: "inherit" });
   }
@@ -49,6 +48,9 @@ async function main(): Promise<void> {
   // 清理 zip
   fs.unlinkSync(ZIP_PATH);
 
+  if (!fs.existsSync(gitExecutable) || !fs.existsSync(busyboxExecutable)) {
+    throw new Error("MinGit archive did not provide cmd/git.exe and mingw64/bin/busybox.exe");
+  }
   console.log(`[download-git-portable] MinGit ${MINGIT_VERSION} ready at ${VENDOR_DIR}`);
 }
 
