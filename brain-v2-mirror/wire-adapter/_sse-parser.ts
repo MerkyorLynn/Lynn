@@ -14,7 +14,7 @@ import type { StreamChunk, ToolCallDelta } from '../types.js';
 // 4MB is far above any sane single-line SSE event; trip → abort the stream.
 const MAX_BUFFER = 4 * 1024 * 1024;
 
-type SSEBody = AsyncIterable<Uint8Array> | ReadableStream<Uint8Array> | null;
+type SSEBody = AsyncIterable<Uint8Array> | Pick<ReadableStream<Uint8Array>, 'getReader'> | null;
 
 function isAsyncIterable(body: NonNullable<SSEBody>): body is AsyncIterable<Uint8Array> {
   return typeof (body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] === 'function';

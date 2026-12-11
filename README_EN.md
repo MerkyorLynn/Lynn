@@ -49,6 +49,8 @@ Source: [Merkyor / Qwen3.8-27B-Coder390-EfficientThink](https://modelscope.cn/mo
 
 ### V0.87.6 Highlights
 
+- **English UI coverage:** complete translations for Providers and Settings and apply language changes to the main window.
+- **Linux x64 support:** Debian and AppImage packages include the llama.cpp CPU runtime.
 - **Selectable CLI commands:** use Up/Down after `/`, then Tab or Enter to fill the selected command, with scrolling and keyboard navigation.
 - **Preserved settings drafts:** retain per-agent unsaved changes and experience lists across settings navigation and model configuration refreshes.
 - **More reliable sessions:** fix concurrent tool-result matching, bridge session queues, context compaction and reply rendering.
