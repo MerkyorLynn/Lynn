@@ -46,8 +46,8 @@
     "build:server:linux": "node scripts/build-server.mjs linux x64",
     "prepare:llamacpp:linux": "node scripts/prepare-linux-llamacpp.mjs",
     "verify:llamacpp:linux": "node scripts/prepare-linux-llamacpp.mjs --verify-only",
-    "dist:linux": "npm run release:full-gate && npm run prepare:llamacpp:linux && npm run build:server:linux && electron-builder --linux --x64 && npm run verify:llamacpp:linux",
-    "dist:linux:local": "npm run build:cli && npm run prepare:llamacpp:linux && npm run build:main && npm run build:renderer && npm run build:server:linux && electron-builder --linux --x64 --publish never",
+    "dist:linux": "npm run gate:dependency-audit && npm --prefix cli audit --audit-level=high --registry=https://registry.npmjs.org && npm run typecheck && npm run typecheck:runtime && npm test -- tests/llamacpp-manager.test.js && npm run dist:linux:local",
+    "dist:linux:local": "npm run prepare:llamacpp:linux && npm run build:cli && npm run build:main && npm run build:renderer && npm run build:server:linux && electron-builder --linux --x64 --publish never && npm run verify:llamacpp:linux -- dist/linux-unpacked/resources/llamacpp/bin",
     "test": "vitest run",
     "test:brain-v2": "npm --prefix brain-v2-mirror test",
     "test:brain-v2:critical": "npm --prefix brain-v2-mirror test -- __tests__/router.test.js __tests__/search-context.test.js __tests__/web_search.test.js __tests__/evidence-quality.test.js __tests__/tool-exec.test.js __tests__/stream-bridge.test.js __tests__/tool-storm.test.js",
@@ -335,7 +335,9 @@
         "libgbm1",
         "libasound2t64 | libasound2",
         "libdrm2",
-        "libxkbcommon0"
+        "libxkbcommon0",
+        "libgomp1",
+        "libssl3t64 | libssl3"
       ]
     }
   },

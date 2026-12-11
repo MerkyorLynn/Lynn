@@ -34,7 +34,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SPEC_PATH = path.join(ROOT, "build", "linux-llamacpp-runtime.json");
 const TARGET_DIR = path.join(ROOT, "vendor", "llama.cpp", "linux-x64");
 const RUNTIME_MANIFEST = "runtime-manifest.json";
-const verifyOnly = process.argv.includes("--verify-only");
+const [command, runtimePath, ...extraArgs] = process.argv.slice(2);
 
 async function sha256(filePath) {
   const hash = createHash("sha256");
@@ -143,13 +143,17 @@ async function verifyRuntime(spec, runtimeDir) {
 }
 
 async function main() {
-  if (process.platform !== "linux") {
-    throw new Error(`this script targets linux; current platform is ${process.platform}`);
+  if (process.platform !== "linux" || process.arch !== "x64") {
+    throw new Error(`this script requires Linux x64; current platform is ${process.platform}/${process.arch}`);
+  }
+  if (extraArgs.length || (command !== undefined && command !== "--verify-only")) {
+    throw new Error("Usage: prepare-linux-llamacpp.mjs [--verify-only [runtime-dir]]");
   }
   const spec = JSON.parse(await fs.readFile(SPEC_PATH, "utf8"));
-  if (verifyOnly) {
-    await verifyRuntime(spec, TARGET_DIR);
-    console.log(`[llama.cpp] verified ${spec.tag} Linux x64 runtime at ${TARGET_DIR}`);
+  if (command === "--verify-only") {
+    const dir = runtimePath ? path.resolve(runtimePath) : TARGET_DIR;
+    await verifyRuntime(spec, dir);
+    console.log(`[llama.cpp] verified ${spec.tag} Linux x64 runtime at ${dir}`);
     return;
   }
 
