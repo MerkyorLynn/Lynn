@@ -131,11 +131,11 @@ function firstExistingPath(...paths: Array<string | null | undefined>): string |
  * @param {string} productDir - 产品模板目录（lib/）
  */
 export function ensureFirstRun(lynnHome: string, productDir: string, locale?: string | null): void {
-  const effectiveLocale = (locale && String(locale).trim()) || readSavedLocale(lynnHome) || undefined;
   // 0. 不再默认读取 OpenHanako 的 ~/.hanako。
   // 旧版自动复制会让 Lynn 继承 Hanako 的 onboarding/session/model 状态，表现为跳过引导、
   // 配置像被重置。只保留显式导入逃生口，避免两个应用命名空间互相污染。
   migrateFromHanakoIfRequested(lynnHome);
+  const effectiveLocale = locale?.trim() || readSavedLocale(lynnHome);
 
   // 1. 确保目录结构存在
   fs.mkdirSync(path.join(lynnHome, "agents"), { recursive: true });
@@ -402,8 +402,8 @@ function ensureBuiltInAgent({ agentsDir, productDir, spec, locale }: {
     targetPath: path.join(agentDir, "identity.md"),
     templatePath: firstExistingPath(
       path.join(productDir, "identity-templates", `${langDir}${spec.yuan}.md`),
+      langDir ? path.join(productDir, "identity.example.en.md") : null,
       path.join(productDir, "identity-templates", `${spec.yuan}.md`),
-      path.join(productDir, `identity.example.${langDir ? "en." : ""}md`),
       path.join(productDir, "identity.example.md"),
     ),
     replacements: { agentName: spec.name, userName: seedContext.userName },
@@ -413,8 +413,8 @@ function ensureBuiltInAgent({ agentsDir, productDir, spec, locale }: {
     targetPath: path.join(agentDir, "ishiki.md"),
     templatePath: firstExistingPath(
       path.join(productDir, "ishiki-templates", `${langDir}${spec.yuan}.md`),
+      langDir ? path.join(productDir, "ishiki.example.en.md") : null,
       path.join(productDir, "ishiki-templates", `${spec.yuan}.md`),
-      path.join(productDir, `ishiki.example.${langDir ? "en." : ""}md`),
       path.join(productDir, "ishiki.example.md"),
     ),
     replacements: { agentName: spec.name, userName: seedContext.userName },

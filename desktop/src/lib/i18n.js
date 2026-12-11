@@ -27,6 +27,8 @@ const i18n = {
   /** 英文兜底是否已成功加载（失败时下轮重试） */
   _fallbackLoaded: false,
 
+  _loadRevision: 0,
+
   /** Per-agent 局部覆盖（同 locale JSON 结构的子集） */
   _agentOverrides: {},
 
@@ -63,34 +65,36 @@ const i18n = {
    */
   async load(locale) {
     const key = this._resolveKey(locale);
-    this.locale = key;
-    this._writeCachedLocale(key);
-    this._applyDocumentLang(key);
-    if (key !== "en" && !this._fallbackLoaded) {
-      await this._loadEnglishFallback();
-    }
-    try {
-      const res = await fetch(`./locales/${key}.json`);
-      if (!res.ok) throw new Error(res.statusText);
-      this._data = await res.json();
-    } catch (err) {
+    const revision = ++this._loadRevision;
+    const fallback = key !== "en" && !this._fallbackLoaded ? this._loadEnglishFallback() : null;
+    const pack = await this._fetchPack(key).catch((err) => {
       console.error(`[i18n] Failed to load locale "${key}":`, err);
-      if (key !== "en") {
-        this._data = { ...this._fallback };
-      } else {
-        this._data = {};
-      }
+      return null;
+    });
+    await fallback;
+    if (revision !== this._loadRevision) return;
+
+    if (key === "en" && pack) {
+      this._fallback = pack;
+      this._fallbackLoaded = true;
     }
+    this._data = pack || this._fallback;
+    this.locale = key;
+    this._applyDocumentLang(key);
+    if (pack) this._writeCachedLocale(key);
+  },
+
+  async _fetchPack(key) {
+    const res = await fetch(`./locales/${key}.json`);
+    if (!res.ok) throw new Error(res.statusText);
+    return res.json();
   },
 
   /** 首次需要兜底时抓一次 en.json（失败不影响主语言包） */
   async _loadEnglishFallback() {
     try {
-      const res = await fetch("./locales/en.json");
-      if (res.ok) {
-        this._fallback = await res.json();
-        this._fallbackLoaded = true;
-      }
+      this._fallback = await this._fetchPack("en");
+      this._fallbackLoaded = true;
     } catch (err) {
       console.warn("[i18n] Failed to load English fallback pack:", err);
     }

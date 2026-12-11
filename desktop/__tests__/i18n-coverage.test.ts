@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve("desktop/src");
@@ -65,11 +66,37 @@ describe("locale plumbing keeps the UI in sync", () => {
     expect(source).toContain('en: "en"');
   });
 
-  it("falls back to English instead of rendering bare i18n keys", () => {
-    const source = read("lib/i18n.js");
-    expect(source).toContain("_fallback");
-    expect(source).toContain("_loadEnglishFallback");
-    expect(source).toContain("this._fallback");
+  it("keeps the latest language when an older pack loads later, and uses English for missing keys", async () => {
+    let finishChinese!: (response: Response) => void;
+    const chinesePack = new Promise<Response>((resolve) => { finishChinese = resolve; });
+    const lang = { value: "" };
+    const cache = new Map<string, string>();
+    const window = {
+      localStorage: { getItem: (key: string) => cache.get(key), setItem: (key: string, value: string) => cache.set(key, value) },
+    } as { i18n?: { load: (locale: string) => Promise<void>; t: (key: string) => string }; localStorage: unknown };
+    runInNewContext(read("lib/i18n.js"), {
+      window,
+      document: { documentElement: { setAttribute: (_name: string, value: string) => { lang.value = value; } } },
+      fetch: (url: string) => {
+        if (url.endsWith("/zh.json")) return chinesePack;
+        if (url.endsWith("/ja.json")) return Response.json({ heading: "日本語" });
+        return Response.json({ heading: "Settings", action: "Save" });
+      },
+    });
+    const i18n = window.i18n!;
+    const older = i18n.load("zh");
+    await i18n.load("en");
+    finishChinese(Response.json({ heading: "设置" }));
+    await older;
+
+    expect(i18n.t("heading")).toBe("Settings");
+    expect(lang.value).toBe("en");
+    expect(cache.get("lynn-locale")).toBe("en");
+
+    await i18n.load("ja");
+    expect(i18n.t("heading")).toBe("日本語");
+    expect(i18n.t("action")).toBe("Save");
+    expect(lang.value).toBe("ja");
   });
 
   it("applies the cached locale before the first paint", () => {

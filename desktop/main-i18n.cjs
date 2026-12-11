@@ -40,7 +40,10 @@ function createMainI18n({ lynnHome, localesDir }) {
       ]) {
         try {
           const prefs = JSON.parse(fs.readFileSync(candidate, "utf-8"));
-          if (prefs.locale) { locale = prefs.locale; break; }
+          if (typeof prefs?.locale === "string" && prefs.locale.trim()) {
+            locale = prefs.locale.trim();
+            break;
+          }
         } catch { /* 该路径不存在或不可解析，试下一个 */ }
       }
       const key = resolveLocaleKey(locale);
