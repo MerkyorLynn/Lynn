@@ -1,6 +1,6 @@
 # @lynn/cli
 
-Terminal and worker-runner interface for Lynn v0.87.6.
+Terminal and worker-runner interface for Lynn v0.87.7.
 
 V0.87.6 fixes slash-command selection: type `/`, move with Up/Down, and fill the selected command with Tab or Enter. Press Enter again to submit the completed command.
 
@@ -56,7 +56,7 @@ winget install OpenJS.NodeJS.LTS
 Install from the Lynn Tencent mirror:
 
 ```bash
-npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.6.tgz"
+npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.7.tgz"
 ```
 
 The package installs the `Lynn` command. If you installed an older preview that
@@ -75,7 +75,7 @@ If npm dependency downloads are slow in mainland China, keep the Lynn tarball UR
 as-is and add a registry mirror for third-party dependencies:
 
 ```bash
-npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.6.tgz" \
+npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.7.tgz" \
   --registry=https://registry.npmmirror.com
 ```
 
@@ -83,7 +83,7 @@ Release maintainers can smoke-test the exact CDN tarball before inviting
 external testers:
 
 ```bash
-LYNN_CLI_TARBALL_URL="https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.6.tgz" \
+LYNN_CLI_TARBALL_URL="https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.7.tgz" \
   npm run test:cli-install:remote
 ```
 
@@ -203,7 +203,7 @@ Agent quick contract:
 # Requires Node.js 20 LTS or 22 LTS with npm.
 
 # Install/update.
-npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.6.tgz"
+npm install -g --force "https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.7.tgz"
 
 # Human launch commands.
 Lynn
