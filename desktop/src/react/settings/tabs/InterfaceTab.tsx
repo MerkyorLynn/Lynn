@@ -1,5 +1,7 @@
 import React from 'react';
 import { useSettingsStore } from '../store';
+import { hanaFetch } from '../api';
+import { normalizeLocale } from '../../utils/locale';
 import { t, VALID_THEMES, autoSaveConfig } from '../helpers';
 import { SelectWidget } from '../widgets/SelectWidget';
 import { Toggle } from '../widgets/Toggle';
@@ -12,16 +14,37 @@ const i18n = window.i18n;
 
 export function InterfaceTab() {
   const { settingsConfig } = useSettingsStore();
+  const [savingLocale, setSavingLocale] = React.useState(false);
   const currentTheme = localStorage.getItem('hana-theme') || 'warm-paper';
   const serifEnabled = localStorage.getItem('hana-font-serif') !== '0';
   const leavesEnabled = useLeavesOverlayEnabled();
 
-  const locale = settingsConfig?.locale || 'zh-CN';
-  const localeVal = ['zh-CN', 'zh-TW', 'ja', 'ko', 'en'].includes(locale) ? locale
-    : locale.startsWith('zh') ? 'zh-CN'
-    : locale.startsWith('ja') ? 'ja'
-    : locale.startsWith('ko') ? 'ko'
-    : 'en';
+  const locale = normalizeLocale(i18n?.locale || settingsConfig?.locale || 'zh-CN');
+  const localeVal = locale === 'zh' ? 'zh-CN' : locale;
+
+  async function saveLocale(value: string) {
+    if (savingLocale || value === localeVal) return;
+    setSavingLocale(true);
+    const store = useSettingsStore.getState();
+    try {
+      await hanaFetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locale: value }),
+      });
+      await i18n?.load(value);
+      if (i18n) i18n.defaultName = useSettingsStore.getState().agentName;
+      useSettingsStore.setState(({ settingsConfig: config }) => ({
+        settingsConfig: config ? { ...config, locale: value } : config,
+      }));
+      platform?.settingsChanged?.('locale-changed', { locale: value });
+      store.showToast(t('settings.autoSaved'), 'success');
+    } catch (err) {
+      store.showToast(t('settings.saveFailed') + ': ' + (err instanceof Error ? err.message : String(err)), 'error');
+    } finally {
+      setSavingLocale(false);
+    }
+  }
 
   // 时区
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -154,14 +177,8 @@ export function InterfaceTab() {
                 { value: 'en', label: 'English' },
               ]}
               value={localeVal}
-              onChange={async (val) => {
-                await autoSaveConfig({ locale: val }, { silent: true });
-                await i18n?.load(val);
-                if (i18n) i18n.defaultName = useSettingsStore.getState().agentName;
-                useSettingsStore.getState().showToast(t('settings.autoSaved'), 'success');
-                platform?.settingsChanged?.('locale-changed', { locale: val });
-                useSettingsStore.setState({});
-              }}
+              disabled={savingLocale}
+              onChange={saveLocale}
             />
             <span className={styles['settings-field-hint']}>{t('settings.locale.languageHint')}</span>
           </div>
