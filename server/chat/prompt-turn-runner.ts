@@ -14,6 +14,7 @@ import {
   shouldUseLocalQwen35DirectBridge,
 } from "./local-qwen35-direct-policy.js";
 import { resolveCurrentModelInfo } from "./chat-recovery.js";
+import { buildSportsTurnInstruction } from "./sports-turn-instruction.js";
 import {
   TOOL_USE_BEHAVIOR,
   buildNoToolTurnPrompt,
@@ -301,7 +302,9 @@ export function createPromptTurnRunner({
           effectivePromptText,
         ].join("\n");
       }
-      const noToolTurnInstruction = disableTurnTools ? buildNoToolTurnPrompt(effectivePromptText) : "";
+      const turnInstruction = disableTurnTools
+        ? buildNoToolTurnPrompt(effectivePromptText)
+        : buildSportsTurnInstruction(promptText);
       if (shouldUseLocalQwen35DirectBridge(promptText, {
         isLocalModel: isLocalQwen35Model(currentModelInfo),
         hasImages: Boolean(msg.images?.length),
@@ -330,7 +333,7 @@ export function createPromptTurnRunner({
             msg,
             streamToken,
             disableTools: disableTurnTools,
-            turnInstruction: noToolTurnInstruction,
+            turnInstruction,
             reason: "local_qwen35_direct_failed",
           });
           if (!fallbackOk) {
@@ -455,7 +458,7 @@ export function createPromptTurnRunner({
               msg,
               streamToken,
               disableTools: disableTurnTools,
-              turnInstruction: noToolTurnInstruction,
+              turnInstruction,
               reason: "local_qwen35_direct_after_prefetch_failed",
             });
             if (!fallbackOk) {
@@ -480,8 +483,8 @@ export function createPromptTurnRunner({
       await hub.send(
         effectivePromptText,
         msg.images
-          ? { images: msg.images, sessionPath: promptSessionPath, streamToken, disableTools: disableTurnTools, turnInstruction: noToolTurnInstruction, originalUserText: ss.originalPromptText || promptText }
-          : { sessionPath: promptSessionPath, streamToken, disableTools: disableTurnTools, turnInstruction: noToolTurnInstruction, originalUserText: ss.originalPromptText || promptText },
+          ? { images: msg.images, sessionPath: promptSessionPath, streamToken, disableTools: disableTurnTools, turnInstruction, originalUserText: ss.originalPromptText || promptText }
+          : { sessionPath: promptSessionPath, streamToken, disableTools: disableTurnTools, turnInstruction, originalUserText: ss.originalPromptText || promptText },
       );
       if (ss.streamId !== streamToken || hasStreamEvent(ss, "turn_end")) return;
       if (!ss.isStreaming) {

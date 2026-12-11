@@ -68,11 +68,14 @@ describe("dialogue quality rules", () => {
     expect(hasVerifiedNoFixturePredictionAnswer(result)).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有比赛，所以不存在可以预测的比分。" })).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有世界杯比赛，所以没有比分可以预测。" })).toBe(true);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "查不到今晚（北京时间 2026 年 10 月 9 日）有成年男足世界杯比赛，所以无法给出比分预测。" })).toBe(true);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "因此今晚没有可核实的对阵，无法给出具体比分预测。" })).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [], assistantText: "今晚没有世界杯比赛，所以没有比分可以预测。" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [] })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [{ ...result.toolEvents[0], ok: false }] })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, currentDate: "2026-10-11" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有比赛，但预测比分为 2-1。" })).toBe(false);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有比赛，无法给出比分预测。但我预计是 2∶1。" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "赛事已结束，无法预测比分。" })).toBe(false);
   });
 
@@ -302,6 +305,7 @@ describe("dialogue quality rules", () => {
     expect(additionalDialogueQualityReason({ ...task, text: "**2026 年 NBA 总决赛：5 场结束，Alpha 4-1 Beta。**" })).toBe("");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛打了2场，Alpha 1:1 Beta。" })).toBe("");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：7场结束，Alpha 4比3 Beta。" })).toBe("");
+    expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛已经结束。\n- 共打了 5 场\n- Alpha 以总比分 4∶1 战胜 Beta，夺得总冠军。" })).toBe("");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：6场结束，Alpha 4-1 Beta。" })).toBe("nba-finals-answer-missing-series-summary");
     expect(additionalDialogueQualityReason({ ...task, text: "NBA 总决赛：5场结束，Alpha 110-104 Beta。" })).toBe("nba-finals-answer-missing-series-summary");
     expect(additionalDialogueQualityReason({ ...task, text: "系列赛共进行 **5 场**，Alpha 以 **4 胜 1 负** 夺冠。" })).toBe("");

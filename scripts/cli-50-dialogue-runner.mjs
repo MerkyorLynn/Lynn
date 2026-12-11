@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { DIALOGUE_PROMPTS } from "./dialogue-scenario-bank.mjs";
 import { CLI_FUNCTIONAL_TIMEOUTS, createCliTurnDeadline, isCliTurnActivity } from "./cli-turn-deadline.mjs";
-import { weatherAnswerUsesUnrelatedSearch, hasUsdCnyRate, deniesAvailableToolCapability, additionalDialogueQualityReason, claimsFreshToolEvidence, containsMislabeledRelativeDate, containsPastDateFutureStartContradiction, hasVerifiedEmptySportsResult, hasVerifiedNoFixturePredictionAnswer, omitVerifiedSportsFetchWindows, overridesVerifiedEmptySportsWindow, requiresFreshEvidenceForDialogue } from "./dialogue-quality-rules.mjs";
+import { weatherAnswerUsesUnrelatedSearch, hasUsdCnyRate, deniesAvailableToolCapability, additionalDialogueQualityReason, claimsFreshToolEvidence, containsMislabeledRelativeDate, containsPastDateFutureStartContradiction, hasVerifiedEmptySportsResult, hasVerifiedEmptySportsWindow, hasVerifiedNoFixturePredictionAnswer, omitVerifiedSportsFetchWindows, overridesVerifiedEmptySportsWindow, requiresFreshEvidenceForDialogue } from "./dialogue-quality-rules.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_CLI = resolve(ROOT, "cli/bin/lynn.mjs");
@@ -542,8 +542,11 @@ function qualityReason(prompt, text, result = {}) {
   }
   if (/世界杯/.test(prompt)) {
     if (isWorldCupPredictionPrompt(prompt)) {
-      if (!hasWorldCupPredictionAnswer(text) && !hasVerifiedNoFixturePredictionAnswer({ ...result, currentDate: CURRENT_DATE })) return "world-cup-prediction-without-score-or-disclaimer";
-      return "";
+      const sportsEvidence = { ...result, currentDate: CURRENT_DATE };
+      const valid = hasVerifiedEmptySportsWindow(sportsEvidence)
+        ? hasVerifiedNoFixturePredictionAnswer(sportsEvidence)
+        : hasWorldCupPredictionAnswer(text);
+      return valid ? "" : "world-cup-prediction-without-score-or-disclaimer";
     }
     if (isStaleWorldCupAnswer(prompt, text, result)) {
       return "world-cup-stale-or-not-started-answer";

@@ -22,6 +22,7 @@ import {
   shouldUseLocalWorkspaceDirectReply,
 } from "../../../server/chat/local-workspace-context.js";
 import { buildLocalOfficeDirectAnswer } from "../../../server/chat/local-office-answer.js";
+import { buildSportsTurnInstruction } from "../../../server/chat/sports-turn-instruction.js";
 import {
   buildDirectResearchAnswer,
   buildReportResearchContext,
@@ -353,6 +354,9 @@ export async function runPrompt(args: ParsedArgs, options: PromptOptions = {}): 
   if (!options.json) spinner.start();
   try {
     const userContent = imagePaths.length ? await buildImagesContentParts(imagePaths, prompt) : modelPrompt;
+    const turnInstruction = disableBrainToolsForPrompt
+      ? buildNoToolTurnPrompt(prompt)
+      : buildSportsTurnInstruction(prompt);
     const maxVisibleAnswerAttempts = 3;
     for (let attempt = 0; attempt < maxVisibleAnswerAttempts; attempt += 1) {
       let attemptAssistant = "";
@@ -360,11 +364,8 @@ export async function runPrompt(args: ParsedArgs, options: PromptOptions = {}): 
       const retryVisibleAnswer = attempt > 0;
       const messages: ChatMessage[] = [
         ...resetCliRuntimeMessages(chatRouteLabel(cliProvider?.profile)),
-        ...(disableBrainToolsForPrompt
-          ? [{
-              role: "system" as const,
-              content: buildNoToolTurnPrompt(prompt),
-            }]
+        ...(turnInstruction
+          ? [{ role: "system" as const, content: turnInstruction }]
           : []),
         ...(retryVisibleAnswer
           ? [{

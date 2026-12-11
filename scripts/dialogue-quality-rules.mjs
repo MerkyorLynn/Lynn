@@ -112,7 +112,7 @@ function previouslyEndedCompetition(text, result) {
 
 export function hasVerifiedEmptySportsResult(result) {
   const text = String(result.assistantText || "").replace(/\*\*/g, "");
-  const emptyConclusion = /(?:0\s*场|(?:没有|无|未(?:查[询找]?到|检索到))[^。！？；\n]{0,12}(?:比赛|赛事|球赛))/u.exec(text)
+  const emptyConclusion = /(?<!\d)0\s*场|(?:没有|无|查不到|未(?:查[询找]?到|检索到))[^。！？；\n]{0,36}(?:比赛|赛事|球赛|对阵)/u.exec(text)
     || previouslyEndedCompetition(text, result);
   if (!emptyConclusion) return false;
   const lines = text.slice(0, emptyConclusion.index).split(/\n|[。；]/u);
@@ -133,6 +133,7 @@ export function hasVerifiedEmptySportsResult(result) {
 export function hasVerifiedNoFixturePredictionAnswer(result) {
   const text = String(result.assistantText || "").replace(/\*\*/g, "");
   return hasVerifiedEmptySportsResult(result)
+    && !/(?:预测|预计|估计|猜测)[^。！？；\n]{0,24}(?<!\d)\d{1,2}\s*[-–—:：∶比]\s*\d{1,2}(?!\d)/u.test(text)
     && /(?:给不出|无法|不能|不应|不做|不会).{0,24}(?:比分|预测)|(?:比分|预测).{0,16}(?:没有依据|无依据|无对象)|不存在.{0,12}(?:可(?:以)?预测|预测对象)|没有(?:可(?:供|以)?预测的|预测对象)|没有(?:比分|赛果)(?:可(?:以)?|能)预测/u.test(text);
 }
 
@@ -394,7 +395,7 @@ export function additionalDialogueQualityReason({ category, prompt, text, hasToo
     return "a-share-anomaly-answer-missing-sample-boundary";
   }
   if (/NBA.*总决赛/iu.test(String(prompt || "")) && /几场|总比分/u.test(String(prompt || ""))) {
-    const seriesText = rawText.replaceAll("**", "");
+    const seriesText = rawText.replaceAll("**", "").replaceAll("∶", "：");
     const headline = seriesText.match(/总决赛[^\n]{0,80}?(?<!\d)(\d{1,2})\s*[-–—:：比]\s*(\d{1,2})(?!\d)[^\n]{0,50}?(\d{1,2})\s*场/u);
     const countFirst = seriesText.match(/总决赛[^\n]{0,80}?(?<!\d)(\d{1,2})\s*场[^\n]{0,50}?(?<!\d)(\d{1,2})\s*[-–—:：比]\s*(\d{1,2})(?!\d)/u);
     const hasHeadlineTotal = (headline && Number(headline[1]) + Number(headline[2]) === Number(headline[3]))

@@ -11,7 +11,7 @@ import { rejectGuiToolAuthorization, validateGuiTaskEvidence } from "./gui-task-
 import { createGuiTurnDeadline, isGuiTurnActivity } from "./gui-turn-deadline.mjs";
 
 import { DIALOGUE_PROMPTS } from "./dialogue-scenario-bank.mjs";
-import { hasUsdCnyRate, deniesAvailableToolCapability, additionalDialogueQualityReason, claimsFreshToolEvidence, containsMislabeledRelativeDate, containsPastDateFutureStartContradiction, hasVerifiedEmptySportsResult, hasVerifiedNoFixturePredictionAnswer, omitVerifiedSportsFetchWindows, overridesVerifiedEmptySportsWindow, requiresFreshEvidenceForDialogue } from "./dialogue-quality-rules.mjs";
+import { hasUsdCnyRate, deniesAvailableToolCapability, additionalDialogueQualityReason, claimsFreshToolEvidence, containsMislabeledRelativeDate, containsPastDateFutureStartContradiction, hasVerifiedEmptySportsResult, hasVerifiedEmptySportsWindow, hasVerifiedNoFixturePredictionAnswer, omitVerifiedSportsFetchWindows, overridesVerifiedEmptySportsWindow, requiresFreshEvidenceForDialogue } from "./dialogue-quality-rules.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -709,14 +709,16 @@ function qualityReason(prompt, text, result = {}) {
     return "denies-available-tool-after-tool-event";
   }
   if (/世界杯/.test(prompt)) {
+    const sportsEvidence = { ...result, assistantText: text, currentDate: CURRENT_DATE };
     if (isWorldCupPredictionPrompt(prompt)) {
-      if (!hasWorldCupPredictionAnswer(text) && !hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: text, currentDate: CURRENT_DATE })) return "world-cup-prediction-without-score-or-disclaimer";
-      return "";
+      const valid = hasVerifiedEmptySportsWindow(sportsEvidence)
+        ? hasVerifiedNoFixturePredictionAnswer(sportsEvidence)
+        : hasWorldCupPredictionAnswer(text);
+      return valid ? "" : "world-cup-prediction-without-score-or-disclaimer";
     }
     if (isStaleWorldCupAnswer(prompt, text)) {
       return "world-cup-stale-or-not-started-answer";
     }
-    const sportsEvidence = { ...result, assistantText: text, currentDate: CURRENT_DATE };
     if (overridesVerifiedEmptySportsWindow(sportsEvidence)) {
       return "sports-answer-overrode-verified-empty-window";
     }

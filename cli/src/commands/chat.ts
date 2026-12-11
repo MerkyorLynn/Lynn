@@ -1,6 +1,7 @@
 import { stdin as input, stdout as output } from "node:process";
 import { getStringFlag, hasFlag, type ParsedArgs } from "../args.js";
 import { streamBrainChat, type ChatMessage } from "../brain-client.js";
+import { buildSportsTurnInstruction } from "../../../server/chat/sports-turn-instruction.js";
 import { renderToolDetail, renderToolDetailsList, summarizeUsage, thinkingStatusLabel, type HumanBrainRenderState } from "../brain-render.js";
 import { resolveDefaultBrainUrl } from "../brain-url.js";
 import { compactChatMessages } from "../chat-compaction.js";
@@ -380,6 +381,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
       });
       const renderReasoning = shouldRenderReasoning(reasoning.display, false);
       const color = supportsColor(output);
+      const turnInstruction = buildSportsTurnInstruction(displayText);
       const maxEmptyAttempts = 3;
       let decodeTps: string | null = null;
       let finalAssistant = "";
@@ -397,7 +399,9 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
           for (;;) {
             const round = await streamChatModelRound({
               brainUrl,
-              messages,
+              messages: turnInstruction
+                ? [messages[0], { role: "system", content: turnInstruction }, ...messages.slice(1)]
+                : messages,
               reasoning: attemptReasoning,
               cliProvider,
               renderReasoning,
