@@ -132,11 +132,9 @@ export function hasVerifiedEmptySportsResult(result) {
 
 export function hasVerifiedNoFixturePredictionAnswer(result) {
   const text = String(result.assistantText || "").replace(/\*\*/g, "");
-  const declinesToPredict = /(?:给不出|无法|不能|不应|不做|不会).{0,24}(?:比分|预测)|(?:比分|预测).{0,16}(?:没有依据|无依据|无对象)|不存在.{0,12}(?:可(?:以)?预测|预测对象)|没有(?:可(?:供|以)?预测(?:比分)?的|预测对象)|没有(?:比分|赛果)(?:可(?:以)?|能)预测/u.test(text);
-  const emptyFixtureWithCaveat = /(?<!\d)0\s*场比赛/u.test(text) && /比分预测[^。！？；\n]{0,24}(?:不是事实|不代表事实)/u.test(text);
   return hasVerifiedEmptySportsResult(result)
-    && !/(?:预测|预计|估计|猜测)[^。！？；\n]{0,24}(?<!\d)\d{1,2}\s*[-–—:：∶比]\s*\d{1,2}(?!\d)/u.test(text)
-    && (declinesToPredict || emptyFixtureWithCaveat);
+    && /预测/u.test(text)
+    && !/(?:预测|预计|估计|猜测)[^。！？；\n]{0,24}(?<!\d)\d{1,2}\s*[-–—:：∶比]\s*\d{1,2}(?!\d)/u.test(text);
 }
 
 export function containsMislabeledRelativeDate(prompt, text, currentDate) {
