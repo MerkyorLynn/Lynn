@@ -1,124 +1,26 @@
 name: Build
-run-name: Linux amd64 packaging verification
-
+run-name: v0.87.6 Brain test verification
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  verify-linux-packages:
+  brain-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f6458f4adb966572e4db4bcabaaa14c60a5fed1d
+          ref: 5e0d54622fd8f4cc5c4292650f17fda1fe67f0d7
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Build Linux x64 release candidates
-        shell: bash
+          cache-dependency-path: brain-v2-mirror/package-lock.json
+      - name: Install Brain test dependencies
+        run: npm --prefix brain-v2-mirror ci --ignore-scripts --no-audit --no-fund
+      - name: Verify Brain types and run the full suite
         run: |
-          test "$(uname -m)" = x86_64
-          npm ci --no-audit --no-fund
-          npm --prefix cli ci --ignore-scripts --no-audit --no-fund
-          npm run dist:linux
-      - name: Install Debian package and extract AppImage
-        shell: bash
-        run: |
-          sudo apt-get -q update
-          sudo apt-get -q -y --no-install-recommends install xvfb xauth libfuse2t64 "$PWD/dist/lynn_0.87.6_amd64.deb"
-          test "$(dpkg-query -W -f='${Architecture}' lynn)" = amd64
-          cd dist
-          ./Lynn-0.87.6.AppImage --appimage-extract > appimage-paths.log
-          sha256sum Lynn-0.87.6.AppImage lynn_0.87.6_amd64.deb | tee SHA256SUMS
-      - name: Verify packaged runtime and start both applications
-        shell: bash
-        run: |
-          installed_app=$(dpkg -L lynn | awk '/^\/opt\/.*\/lynn$/ {print; exit}')
-          test -x "$installed_app"
-          for resources in "$(dirname "$installed_app")/resources" "$PWD/dist/squashfs-root/resources"; do
-            npm run verify:llamacpp:linux -- "$resources/llamacpp/bin"
-            version=$("$resources/llamacpp/bin/llama-server" --version 2>&1)
-            printf '%s\n' "$version"
-            grep -E '10153' <<< "$version"
-            (cd "$resources/server" && ./node -e 'const db = new (require("better-sqlite3"))(":memory:"); db.close()')
-          done
-          node --input-type=module - "$installed_app" "$PWD/dist/Lynn-0.87.6.AppImage" <<'NODE'
-          import assert from 'node:assert/strict';
-          import { spawn } from 'node:child_process';
-          import { once } from 'node:events';
-          import { createServer } from 'node:net';
-          import { mkdtemp, mkdir, open, readFile, writeFile } from 'node:fs/promises';
-          import { tmpdir } from 'node:os';
-          import path from 'node:path';
-          import { setTimeout as delay } from 'node:timers/promises';
-
-          async function verifyLaunch(binary) {
-            const profile = await mkdtemp(path.join(tmpdir(), 'lynn-linux-package-'));
-            const userDir = path.join(profile, 'user');
-            await mkdir(userDir);
-            await writeFile(path.join(userDir, 'preferences.json'), JSON.stringify({
-              setupComplete: true, locale: 'en', homeFolder: path.join(profile, 'workspace'),
-            }));
-            const listener = createServer().listen(0, '127.0.0.1');
-            await once(listener, 'listening');
-            const debugPort = listener.address().port;
-            await new Promise((resolve) => listener.close(resolve));
-            const logPath = path.join('dist', path.basename(binary) + '.launch.log');
-            const log = await open(logPath, 'w');
-            const child = spawn('xvfb-run', ['-a', binary, '--no-sandbox', '--disable-dev-shm-usage',
-              '--remote-debugging-port=' + debugPort], {
-              detached: true,
-              env: {
-                ...process.env, HOME: profile, XDG_CONFIG_HOME: path.join(profile, 'config'), LYNN_HOME: profile,
-                LYNN_UI_NO_FRONT: '1', LYNN_UI_HEADLESS: '1', LYNN_LOCAL_MODEL_AUTO_START: '0',
-                APPIMAGE_EXTRACT_AND_RUN: '1',
-              },
-              stdio: ['ignore', log.fd, log.fd],
-            });
-            console.log(path.basename(binary), 'pid', child.pid);
-            try {
-              const deadline = Date.now() + 90_000;
-              let lastError;
-              while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
-                try {
-                  const info = JSON.parse(await readFile(path.join(profile, 'server-info.json'), 'utf8'));
-                  const health = await fetch('http://127.0.0.1:' + info.port + '/api/health', {
-                    headers: { Authorization: 'Bearer ' + info.token }, signal: AbortSignal.timeout(2_000),
-                  });
-                  assert.equal(health.ok && (await health.json()).status, 'ok');
-                  const cdp = await fetch('http://127.0.0.1:' + debugPort + '/json/list', {
-                    signal: AbortSignal.timeout(2_000),
-                  });
-                  const pages = await cdp.json();
-                  assert(pages.some((page) => page.type === 'page' && page.url.includes('/index.html')));
-                  console.log('PASS', path.basename(binary), 'server health and main window');
-                  return;
-                } catch (error) {
-                  lastError = error;
-                }
-                await delay(300);
-              }
-              throw new Error('Packaged app did not become ready. See ' + logPath, { cause: lastError });
-            } finally {
-              if (child.pid) try { process.kill(-child.pid, 'SIGTERM'); } catch {}
-              await log.close();
-            }
-          }
-
-          for (const binary of process.argv.slice(2)) await verifyLaunch(binary);
-          NODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lynn-linux-amd64-candidate
-          path: |
-            dist/Lynn-0.87.6.AppImage
-            dist/lynn_0.87.6_amd64.deb
-            dist/SHA256SUMS
-            dist/*.launch.log
+          npm --prefix brain-v2-mirror run tsc
+          npm --prefix brain-v2-mirror test
