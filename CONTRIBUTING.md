@@ -38,6 +38,12 @@ npm run start:vite
 | `npm run typecheck` | TypeScript 类型检查 |
 | `npm run build:renderer` | 单独构建前端 |
 
+### Linux x64 安装包
+
+在 Linux x64 上运行 `npm ci`、`npm --prefix cli ci` 和 `npm run dist:linux`，
+在 `dist/` 生成 Debian `.deb` 与 AppImage。安装包包含 CPU 版 llama.cpp，模型文件需另外提供。
+使用 AppImage 时，系统需提供 FUSE 2、OpenSSL 3 和 libgomp。
+
 ### Native Module 注意事项
 
 项目使用 `better-sqlite3`，需要为 Electron 编译 native module。`npm install` 会自动执行 `electron-rebuild`。如果遇到 `ERR_DLOPEN_FAILED`，手动执行：
