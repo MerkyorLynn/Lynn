@@ -116,7 +116,8 @@ if (!fs.existsSync(cachedNodeBin)) {
 
   if (isWin) {
     if (process.platform === "win32") {
-      execFileSync("tar.exe", ["-xf", cachedArchive, "-C", cacheDir], { stdio: "inherit", windowsHide: true });
+      const systemTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+      execFileSync(systemTar, ["-xf", cachedArchive, "-C", cacheDir], { stdio: "inherit", windowsHide: true });
     } else {
       execFileSync("unzip", ["-o", "-q", cachedArchive, "-d", cacheDir], { stdio: "inherit" });
     }

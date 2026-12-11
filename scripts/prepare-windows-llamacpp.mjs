@@ -44,7 +44,8 @@ async function download(url, outputPath) {
 
 async function extractZip(zipPath, outputDir) {
   if (process.platform === "win32") {
-    await execFileAsync("tar.exe", ["-xf", zipPath, "-C", outputDir], { windowsHide: true });
+    const systemTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    await execFileAsync(systemTar, ["-xf", zipPath, "-C", outputDir], { windowsHide: true });
     return;
   }
   await execFileAsync("unzip", ["-q", zipPath, "-d", outputDir]);

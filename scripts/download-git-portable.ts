@@ -40,7 +40,8 @@ async function main(): Promise<void> {
   fs.mkdirSync(VENDOR_DIR, { recursive: true });
 
   if (process.platform === "win32") {
-    execFileSync("tar.exe", ["-xf", ZIP_PATH, "-C", VENDOR_DIR], { stdio: "inherit", windowsHide: true });
+    const systemTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    execFileSync(systemTar, ["-xf", ZIP_PATH, "-C", VENDOR_DIR], { stdio: "inherit", windowsHide: true });
   } else {
     execFileSync("unzip", ["-o", "-q", ZIP_PATH, "-d", VENDOR_DIR], { stdio: "inherit" });
   }
