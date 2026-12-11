@@ -70,12 +70,15 @@ describe("dialogue quality rules", () => {
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有世界杯比赛，所以没有比分可以预测。" })).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "查不到今晚（北京时间 2026 年 10 月 9 日）有成年男足世界杯比赛，所以无法给出比分预测。" })).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "因此今晚没有可核实的对阵，无法给出具体比分预测。" })).toBe(true);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有已核实的比赛，所以目前没有可以预测比分的对阵。" })).toBe(true);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "结果：0场比赛。任何比分预测都只是预测，不是事实。" })).toBe(true);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [], assistantText: "今晚没有世界杯比赛，所以没有比分可以预测。" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [] })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, toolEvents: [{ ...result.toolEvents[0], ok: false }] })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, currentDate: "2026-10-11" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有比赛，但预测比分为 2-1。" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "今晚没有比赛，无法给出比分预测。但我预计是 2∶1。" })).toBe(false);
+    expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "结果：0场比赛。我预计 2:1，比分预测不代表事实。" })).toBe(false);
     expect(hasVerifiedNoFixturePredictionAnswer({ ...result, assistantText: "赛事已结束，无法预测比分。" })).toBe(false);
   });
 
