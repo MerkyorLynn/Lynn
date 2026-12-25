@@ -19,6 +19,7 @@ export const READ_ONLY_TOOL_NAMES: ReadonlySet<ClientToolName> = new Set<ClientT
 
 /** Meta tools mutate only loop state (plan/checkpoint), never the workspace. */
 export const META_TOOL_NAMES: ReadonlySet<ClientToolName> = new Set<ClientToolName>([
+  "live_compact_context",
   "update_plan",
   "update_working_checkpoint",
   "exit_plan_mode",

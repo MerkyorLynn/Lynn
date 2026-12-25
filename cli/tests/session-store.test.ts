@@ -31,12 +31,14 @@ describe("CLI session store", () => {
     const stale = new Date(Date.now() - 60_000);
     await fs.utimes(lockPath, stale, stale);
     const realRmdir = callbackFs.rmdir.bind(callbackFs);
-    vi.spyOn(callbackFs, "rmdir").mockImplementation((target, callback) => {
+    vi.spyOn(callbackFs, "rmdir").mockImplementation((target, options: callbackFs.RmDirOptions | callbackFs.NoParamCallback, done?: callbackFs.NoParamCallback) => {
+      const callback = typeof options === "function" ? options : done!;
       if (target === lockPath && callbackFs.lstatSync(target).isFile()) {
         callback(Object.assign(new Error("Windows file rmdir"), { code: "ENOENT" }));
         return;
       }
-      realRmdir(target, callback);
+      if (typeof options === "function") realRmdir(target, callback);
+      else realRmdir(target, options, callback);
     });
     await appendSessionTurn({ dataDir: tmp, cwd: "/repo", prompt: "recovered", assistant: "done" });
     expect(await listSessions(tmp)).toHaveLength(1);

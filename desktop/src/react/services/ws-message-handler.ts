@@ -281,6 +281,7 @@ export function handleServerMessage(msg: ServerEvent | any): void {
         useStore.getState().recordTurnUsage(sp, msg.turnUsage);
       }
       if (!sp || sp === useStore.getState().currentSessionPath) {
+        useStore.setState({ liveCompact: msg.liveCompact ? { ...msg.liveCompact, sessionPath: sp } : null });
         const tokens = msg.tokens ?? msg.totalTokens ?? null;
         const contextWindow = msg.contextWindow ?? msg.window ?? null;
         const percent = msg.percent ?? (

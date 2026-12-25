@@ -105,6 +105,7 @@ function removeClosedSessionFile(agentsDir: string, input: string) {
   if (archived && !fs.existsSync(original)) sidecarBases.add(original);
   for (const base of sidecarBases) {
     fs.rmSync(`${base}.files.json`, { force: true });
+    fs.rmSync(`${base}.penro`, { recursive: true, force: true });
     fs.rmSync(`${base}.attachments`, { recursive: true, force: true });
   }
   fs.unlinkSync(target);

@@ -70,13 +70,23 @@ export function createWsControlHandler({
       return true;
     }
 
-    if (msg.type === "context_usage") {
+    if (msg.type === "context_usage" || msg.type === "live_compact") {
       const usagePath = msg.sessionPath || engine.currentSessionPath;
       const usageSession = engine.getSessionByPath(usagePath);
+      let liveCompact;
+      try {
+        liveCompact = msg.type === "live_compact"
+          ? usageSession?.liveCompactControl?.(msg.action, msg.preset)
+          : usageSession?.liveCompactControl?.();
+      } catch {
+        wsSend(ws, { type: "error", message: "Live Compact settings unavailable" });
+        return true;
+      }
       const usage = usageSession?.getContextUsage?.();
       wsSend(ws, {
         type: "context_usage",
         sessionPath: usagePath,
+        ...(liveCompact ? { liveCompact } : {}),
         tokens: usage?.tokens ?? null,
         contextWindow: usage?.contextWindow ?? null,
         percent: usage?.percent ?? null,

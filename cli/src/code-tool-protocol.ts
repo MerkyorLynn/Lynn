@@ -348,6 +348,7 @@ function normalizeToolPayload(payload: Record<string, unknown>): CodeToolRequest
   const toolName = normalizeClientToolName(rawToolName);
   if (!toolName) return null;
   const args = normalizeToolArgAliases(toolName, normalizeToolArgs(payload));
+  if (toolName === "live_compact_context") return { tool: toolName, args };
   return {
     tool: toolName,
     args: {
@@ -371,6 +372,7 @@ function normalizeToolPayload(payload: Record<string, unknown>): CodeToolRequest
 }
 
 const TOOL_NAME_ALIASES: Record<string, ClientToolName> = {
+  live_compact_context: "live_compact_context",
   read_file: "read_file",
   read: "read_file",
   open_file: "read_file",

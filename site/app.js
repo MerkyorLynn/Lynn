@@ -1,16 +1,16 @@
 const RELEASE = {
-  guiVersion: "0.87.7",
-  cliVersion: "0.87.7",
-  releasePage: "https://github.com/MerkyorLynn/Lynn/releases/tag/v0.87.7",
+  guiVersion: "0.87.8",
+  cliVersion: "0.87.8",
+  releasePage: "https://github.com/MerkyorLynn/Lynn/releases/tag/v0.87.8",
   assets: {
     macArm:
-      "https://download.merkyorlynn.com/downloads/Lynn-0.87.7-macOS-arm64.dmg",
+      "https://download.merkyorlynn.com/downloads/Lynn-0.87.8-macOS-arm64.dmg",
     macIntel:
-      "https://download.merkyorlynn.com/downloads/Lynn-0.87.7-macOS-x64.dmg",
+      "https://download.merkyorlynn.com/downloads/Lynn-0.87.8-macOS-x64.dmg",
     windows:
-      "https://download.merkyorlynn.com/downloads/Lynn-0.87.7-Windows-Setup.exe",
-    linuxDeb: "https://download.merkyorlynn.com/downloads/lynn_0.87.7_amd64.deb",
-    linuxAppImage: "https://download.merkyorlynn.com/downloads/Lynn-0.87.7.AppImage",
+      "https://download.merkyorlynn.com/downloads/Lynn-0.87.8-Windows-Setup.exe",
+    linuxDeb: "https://download.merkyorlynn.com/downloads/lynn_0.87.8_amd64.deb",
+    linuxAppImage: "https://download.merkyorlynn.com/downloads/Lynn-0.87.8.AppImage",
   },
 };
 

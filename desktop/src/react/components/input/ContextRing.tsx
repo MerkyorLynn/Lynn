@@ -10,7 +10,11 @@ const LOCAL_QWEN35_PROVIDER_ID = 'local-qwen35-9b-q4km-imatrix';
 const LOCAL_QWEN35_MODEL_ID = 'qwen38-27b-coder390-q3-lynnstyle';
 
 export function ContextRing() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const zh = locale?.startsWith('zh');
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const status = useStore(s => s.liveCompact);
   const agentYuan = useStore(s => s.agentYuan);
   const isStreaming = useStore(s => s.isStreaming);
   const [tokens, setTokens] = useState<number | null>(null);
@@ -24,6 +28,24 @@ export function ContextRing() {
   const storeContextWindow = useStore(s => s.contextWindow);
   const storeContextPercent = useStore(s => s.contextPercent);
   const currentSessionPath = useStore(s => s.currentSessionPath);
+  const live = status?.enabled && status.sessionPath === currentSessionPath ? status : null;
+  useEffect(() => { setOpen(false); }, [currentSessionPath]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  function control(action: string, preset?: string) {
+    const ws = getWebSocket();
+    if (ws?.readyState === WebSocket.OPEN && currentSessionPath)
+      ws.send(JSON.stringify({ type: 'live_compact', sessionPath: currentSessionPath, action, preset }));
+  }
   const storeCompacting = useStore(s => currentSessionPath ? s.compactingSessions.includes(currentSessionPath) : false);
   const composerText = useStore(s => s.composerText);
   const currentModel = useStore(s => s.currentModel);
@@ -47,7 +69,7 @@ export function ContextRing() {
   useEffect(() => {
     const pct = percent ?? 0;
     if (
-      pct >= AUTO_COMPACT_THRESHOLD &&
+      !live && pct >= AUTO_COMPACT_THRESHOLD &&
       !compacting &&
       !autoCompactFired.current &&
       !isStreaming &&
@@ -63,15 +85,16 @@ export function ContextRing() {
     if (pct < WARNING_THRESHOLD) {
       autoCompactFired.current = false;
     }
-  }, [percent, compacting, isStreaming, composerText, isLocalQwen35]);
+  }, [live, percent, compacting, isStreaming, composerText, isLocalQwen35]);
 
   const handleClick = useCallback(() => {
-    if (compacting) return;
+    if (compacting || isStreaming) return;
+    setOpen(false);
     const ws = getWebSocket();
     if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'compact' }));
+      ws.send(JSON.stringify({ type: 'compact', sessionPath: currentSessionPath }));
     }
-  }, [compacting]);
+  }, [compacting, currentSessionPath, isStreaming]);
 
   const pct = percent ?? 0;
   if (tokens == null) return null;
@@ -93,14 +116,16 @@ export function ContextRing() {
   const ringColor = isCritical ? 'var(--coral, #da6f6f)' : isWarning ? '#d4a043' : 'var(--ring-fg)';
 
   return (
-    <span className={styles['context-ring-wrap']}
+    <span ref={wrap} className={styles['context-ring-wrap']}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
       <button
         className={`${styles['context-ring']}${compacting ? ` ${styles.compacting}` : ''}${isWarning ? ` ${styles['context-ring-warning']}` : ''}`}
         data-yuan={yuan}
-        onClick={handleClick}
+        aria-label={live ? 'Live Compact' : undefined}
+        aria-expanded={live ? open : undefined}
+        onClick={live ? () => setOpen(!open) : handleClick}
         disabled={compacting}
         title={`${tokensK}k / ${windowK}k`}
       >
@@ -120,11 +145,33 @@ export function ContextRing() {
         </svg>
         <span className={styles['context-ring-label']}>{tokensK}k</span>
       </button>
-      {hovered && (
+      {open && live && (
+        <div role="dialog" aria-label="Live Compact" className={styles['live-panel']}>
+          <strong>Live Compact · {live.frozen ? (zh ? '已冻结' : 'Frozen') : live.preset}</strong>
+          <div>{tokensK}k / {windowK}k · {zh ? '峰值' : 'Peak'} {(live.peakTokens / 1000).toFixed(1)}k</div>
+          <div>{zh ? '估算节省' : 'Saved'} ~{live.savedTokens.toLocaleString()} tokens</div>
+          <div>{zh ? '缓存命中' : 'Cache hit'} {live.cacheHitRate == null ? '—' : (100 * live.cacheHitRate).toFixed(1) + '%'}</div>
+          <div>{zh ? '卸载' : 'Offloads'} {live.offloads} · {zh ? '折叠' : 'Folds'} {live.folds} · {zh ? '小切' : 'Cuts'} {live.cuts} · {zh ? '应急' : 'Brakes'} {live.emergency}</div>
+          <div>τ {live.tau.toFixed(1)} · q {live.offload_q.toFixed(2)} · {zh ? '快照' : 'Snapshots'} {live.snapshots}</div>
+          <div>{zh ? '卸载回读' : 'Rereads'} {live.rereads} · {zh ? '归档回访' : 'Archive visits'} {live.archiveVisits}</div>
+          {live.warning && <div role="status">{live.warning}</div>}
+          <select aria-label={zh ? '压缩预设' : 'Preset'} value={live.preset} onChange={e => control('preset', e.target.value)}>
+            {['latest', 'paper-v1', 'experimental'].map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <button type="button" onClick={() => control(live.frozen ? 'unfreeze' : 'freeze')}>
+            {live.frozen ? (zh ? '恢复实时管理' : 'Unfreeze') : (zh ? '冻结当前状态' : 'Freeze')}
+          </button>
+          <button type="button" disabled={isStreaming || compacting} onClick={handleClick}>
+            {zh ? '保存快照并手动压缩' : 'Snapshot and compact'}
+          </button>
+        </div>
+      )}
+      {hovered && !open && (
         <div className={styles['context-ring-tooltip']}>
           <div>{tokensK}k / {windowK}k tokens ({Math.round(pct)}%)</div>
           {isWarning && !isCritical && <div style={{ color: '#d4a043' }}>{t('input.contextWarning') || 'Context getting full'}</div>}
-          {isCritical && <div style={{ color: 'var(--coral, #da6f6f)' }}>{t('input.contextCritical') || 'Auto-compacting...'}</div>}
+          {live && <div>Live Compact · {live.frozen ? (zh ? "已冻结" : "Frozen") : live.preset}</div>}
+          {!live && isCritical && <div style={{ color: 'var(--coral, #da6f6f)' }}>{t('input.contextCritical') || 'Auto-compacting...'}</div>}
         </div>
       )}
     </span>

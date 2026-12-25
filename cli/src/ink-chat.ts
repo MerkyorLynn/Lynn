@@ -3,7 +3,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Static, Text, render, useApp, useInput } from "ink";
 import { detectImageProtocol, renderImageThumbnail } from "./terminal-image.js";
 import { getStringFlag, hasFlag, type ParsedArgs } from "./args.js";
-import { streamBrainChat, type BrainStreamEvent, type ChatMessage } from "./brain-client.js";
+import { inkLive, streamLiveInk } from "./live-ink.js";
+import { liveCommand } from "./live-context.js";
+import { type BrainStreamEvent, type ChatMessage } from "./brain-client.js";
 import { formatBrainErrorForHuman, summarizeUsage } from "./brain-render.js";
 import { HistoryNavigator, appendHistory, historyPath, loadHistory } from "./history.js";
 import { t } from "./i18n.js";
@@ -636,6 +638,11 @@ async function submitInput(inputData: {
     inputData.setTurns((current) => [...current, { id: Date.now(), role: "system", text: body, error: danger }]);
     return;
   }
+  const liveStatus = liveCommand(text, inkLive(inputData.messages));
+  if (liveStatus) {
+    inputData.setTurns(current => [...current, { id: Date.now(), role: "system", text: liveStatus }]);
+    return;
+  }
   if (text === "/help") {
     inputData.setTurns((current) => [...current, { id: Date.now(), role: "system", text: t("chat.help") }]);
     return;
@@ -663,6 +670,7 @@ async function submitInput(inputData: {
     return;
   }
   if (text === "/clear") {
+      inkLive(inputData.messages, true);
       inputData.messages.splice(0, inputData.messages.length, ...resetCliRuntimeMessages(chatRouteLabel(inputData.fallbackProvider), inputData.memoryFrame));
       inputData.setTurns([]);
       return;
@@ -824,7 +832,7 @@ async function submitChatTurn(inputData: {
   const startedAt = Date.now();
   const decodeTracker = createDecodeSpeedTracker(startedAt);
   try {
-    for await (const event of streamBrainChat({
+    for await (const event of streamLiveInk({
       brainUrl: inputData.props.brainUrl,
       messages: inputData.messages,
       reasoning: inputData.reasoning,
@@ -852,6 +860,7 @@ async function submitChatTurn(inputData: {
     }
     flushAssistant();
     const committed = commitInkChatAssistant(inputData.messages, assistant);
+    if (committed) inkLive(inputData.messages).finish(inputData.messages);
     inputData.setTurns((current) => current.map((turn) => turn.id === assistantId
       ? committed
         ? { ...turn, text: assistant, pending: false }

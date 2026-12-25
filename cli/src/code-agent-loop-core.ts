@@ -1,3 +1,5 @@
+import { legacyCompact } from "./legacy-compact.js";
+import { observation, receipt } from "../../shared/live-compact/groups.js";
 import { brainToolEvidenceMessages } from "../../shared/brain-tool-evidence.js";
 import { drainCompletedJobs } from "./background-jobs.js";
 import { type ChatMessage } from "./brain-client.js";
@@ -6,12 +8,10 @@ import { streamBrainTurn } from "./brain-turn-stream.js";
 import { collectBrainText, createClientToolStormState, createTurnForwarder, evidenceMessageFromToolProgress, observeClientToolRequest, planModeBlockedReason, recoverAnswerFromEvidence } from "./code-agent-loop-support.js";
 import type { CodeAgentLoopCoreResult, InternalCodeAgentLoopInput, PermissionDenial } from "./code-agent-loop-types.js";
 import { buildAutoVerifyEvent, formatAutoVerifyFeedback, formatAutoVerifyObservation, isLikelyVerificationCommand, resolveAutoVerifyPlan, runAutoVerify } from "./code-autoverify.js";
-import { compactConversation, shouldCompact } from "./code-compaction.js";
 import { buildCodePrompt } from "./code-context.js";
 import { checkPlanContract, checkToolBudget, defaultToolBudget } from "./code-plan-contract.js";
 import { extractLatestPlan, formatToolResultForLoop } from "./code-resume.js";
-import { compactRuntimeMessages } from "./code-runtime-compaction.js";
-import { createCliLiveCompactionAdapter } from "./live-compaction-adapter.js";
+import { cliLive, withLiveTools, toolPreview } from "./live-context.js";
 import { buildCodeRuntimeFrames } from "./code-runtime-frames.js";
 import { buildSelfVerifyPrompt, formatSelfVerifyCritique, parseSelfVerifyVerdict, selfVerifyEnabled } from "./code-self-verify.js";
 import { autoRollbackEnabled, createWorkspaceSnapshot, recordWorkspaceSnapshotForRequest, restoreWorkspaceSnapshot, type WorkspaceSnapshot } from "./code-snapshot.js";
@@ -32,7 +32,6 @@ import { supportsColor } from "./terminal-style.js";
 import { renderToolLedger, toolLedgerEntry, type ToolLedgerEntry } from "./tool-ledger.js";
 import { applyToolResultBudget } from "./tool-result-budget.js";
 import { isMetaTool, isReadOnlyTool } from "./tool-scheduler.js";
-import { clearReadState } from "./tools/read-state.js";
 import { runClientTool } from "./tools/registry.js";
 import type { ClientToolResult } from "./tools/types.js";
 
@@ -85,7 +84,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
   });
   const runtimeAnchorCount = messages.length;
   const runId = inputData.lifecycle.snapshot().runId;
-  const liveCompaction = createCliLiveCompactionAdapter(runId);
+  const live = inputData.liveContext ?? cliLive(inputData.fallbackProvider?.model, inputData.liveSessionPath, runId);
   let permissionRules = await loadPermissionRules(inputData.toolCtx.cwd);
   for (const invalid of permissionRules.rules.errors) {
     if (inputData.json) writeJsonLine({ type: "code.permission.rule_invalid", ts: nowIso(), error: invalid });
@@ -170,62 +169,6 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
     }
   };
 
-  // Model-backed compaction with a deterministic fallback. Runs at the same point
-  // Claude Code does: after a tool round, before the next request.
-  const compactNow = async (): Promise<{ engine: "live" | "model" | "fallback"; compacted: number; summaryChars: number } | null> => {
-    const maxChars = Math.max(20_000, Number(process.env.LYNN_CLI_COMPACT_CHARS || 150_000) || 150_000);
-    const live = await liveCompaction.compactAsync(messages);
-    const liveResult = live ? { engine: "live" as const, compacted: live.replaced, summaryChars: 0 } : null;
-    if (!shouldCompact(messages, maxChars)) return liveResult;
-    try {
-      const outcome = await compactConversation({
-        messages,
-        keepGroups: Math.max(2, Number(process.env.LYNN_CLI_COMPACT_KEEP_GROUPS || 6) || 6),
-        maxChars,
-        anchorCount: runtimeAnchorCount,
-        cwd: inputData.toolCtx.cwd,
-        runId,
-        complete: async (prompt) => {
-          const result = await collectBrainText({
-            brainUrl: inputData.brainUrl,
-            fallbackProvider: inputData.fallbackProvider,
-            messages: [{ role: "user", content: prompt }],
-            reasoning: inputData.reasoning,
-            json: false,
-            label: t("spinner.compacting"),
-            noTools: true,
-            onEvent: () => {},
-            signal: inputData.signal,
-          });
-          return result.text;
-        },
-      });
-      if (!outcome) return liveResult;
-      messages = outcome.messages;
-      clearReadState();
-      if (inputData.onCheckpoint) {
-        await inputData.onCheckpoint({
-          type: "user",
-          content: String(outcome.boundary.content),
-          data: { compaction: "boundary", compacted: outcome.compactedCount, summaryChars: outcome.summary.length },
-        });
-        if (outcome.refreshMessage) {
-          await inputData.onCheckpoint({
-            type: "user",
-            content: String(outcome.refreshMessage.content),
-            data: { compaction: "refresh" },
-          });
-        }
-      }
-      return { engine: "model", compacted: outcome.compactedCount + (liveResult?.compacted || 0), summaryChars: outcome.summary.length };
-    } catch {
-      const fallback = compactRuntimeMessages(messages, undefined, undefined, runtimeAnchorCount);
-      return fallback > 0
-        ? { engine: "fallback", compacted: fallback + (liveResult?.compacted || 0), summaryChars: 0 }
-        : liveResult;
-    }
-  };
-
   for (let step = 0; step < inputData.maxSteps; step += 1) {
     inputData.signal?.throwIfAborted();
     const label = step === 0 ? t("spinner.coding") : t("spinner.reviewing");
@@ -234,9 +177,18 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
     // Pin the working checkpoint (if any) as the freshest, last thing the model
     // sees — re-derived from state each turn, so it survives history compaction
     // without polluting the persistent transcript.
+    const before = live.status();
+    const projected = live.prepare(messages);
+    const after = live.status();
+    if (after.savedTokens > before.savedTokens) {
+      const count = after.cuts - before.cuts + after.emergency - before.emergency + after.offloads - before.offloads;
+      if (inputData.json) writeJsonLine({ type: "code.runtime.compacted", ts: nowIso(), messages: count,
+        engine: "live-compact", savedTokens: after.savedTokens - before.savedTokens });
+      inputData.onEvent?.({ type:"runtime.compacted", messages:count });
+    }
     const turnMessages = workingCheckpoint
-      ? [...messages, { role: "user" as const, content: formatWorkingCheckpointFrame(workingCheckpoint) }]
-      : messages;
+      ? [...projected, { role: "user" as const, content: formatWorkingCheckpointFrame(workingCheckpoint) }]
+      : projected;
     const turnAbort = new AbortController();
     const abortTurn = () => turnAbort.abort(inputData.signal?.reason ?? new Error("aborted"));
     if (inputData.signal?.aborted) abortTurn();
@@ -409,6 +361,9 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
                 note: "Plan recorded. Writes are still blocked in plan mode; ask the user to approve and switch modes (Shift+Tab or /ask).",
               },
             };
+          } else if (toolRequest.tool === "live_compact_context") {
+            toolResult = { ok: true, tool: toolRequest.tool, output: live.execute(toolRequest.args,
+              scheduledRequests.length === 1 && !streamFailure && !signal?.aborted && !!toolRequest.toolCallId) };
           } else if (toolRequest.tool === "update_working_checkpoint") {
             // Meta tool: never reaches the file/exec registry. Just update the
             // pinned scratchpad state and hand back a confirmation observation.
@@ -519,6 +474,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
           })), supportsColor(process.stderr))}\n`);
         }
       }
+      const livePreview = toolPreview(live, toolRequest, toolResult);
       const budgeted = await applyToolResultBudget(toolResult, { runId });
       const finalResult = budgeted.result;
       const postHook = await runHooks("PostToolUse", {
@@ -533,8 +489,8 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
         .filter((value): value is string => !!value)
         .join("\n\n");
       const baseSection = [
-        `Tool result for ${toolRequest.tool}:`,
-        formatToolResultForLoop(finalResult, 24_000),
+        ...(livePreview && toolRequest.toolCallId ? [] : [`Tool result for ${toolRequest.tool}:`]),
+        livePreview ?? (toolRequest.tool === "live_compact_context" ? JSON.stringify(toolResult) : formatToolResultForLoop(finalResult, 24_000)),
         ...(autoVerifyObservation ? [autoVerifyObservation] : []),
         ...(hookContext ? [`[hook context]\n${hookContext}`] : []),
       ].join("\n");
@@ -552,12 +508,15 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
     };
 
 
+    let closeStream!: () => void;
+    const streamClosed = new Promise<void>(resolve => { closeStream = resolve; });
     const scheduleRequest = (request: CodeToolRequest): void => {
       const index = scheduledRequests.length;
       scheduledRequests.push(request);
       const serial = !isReadOnlyTool(request.tool) || isMetaTool(request.tool);
       const run = async (): Promise<void> => {
         try {
+          if (request.tool === "live_compact_context") await streamClosed;
           if (serial) {
             await executeToolRequest(index, turnAbort.signal);
             return;
@@ -604,6 +563,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
     const turnStartedAt = Date.now();
     const brainEvidenceMessages: ChatMessage[] = [];
     let assistantText = "";
+    let lastUsage: unknown;
     let streamFailure: Error | null = null;
     const forward = createTurnForwarder({
       json: inputData.json,
@@ -614,6 +574,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
       startedAt: turnStartedAt,
       onText: (chunk) => { assistantText += chunk; },
       onUsage: (usage, durationMs) => {
+        lastUsage = usage;
         usageRecords.push({ usage, durationMs });
         const summary = summarizeUsage(usage, { durationMs });
         latestUsageSummary = summary || latestUsageSummary;
@@ -628,6 +589,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
         const evidence = brainToolEvidenceMessages(event);
         if (evidence.length) {
           turnMessages.push(...evidence);
+          if (projected !== messages && !workingCheckpoint) messages.push(...evidence);
         } else {
           const message = evidenceMessageFromToolProgress(event);
           if (message) brainEvidenceMessages.push(message);
@@ -642,7 +604,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
         fallbackProvider: inputData.fallbackProvider,
         messages: turnMessages,
         reasoning: inputData.reasoning,
-        tools: codeToolDefinitions(),
+        tools: withLiveTools(live, codeToolDefinitions()),
         signal: turnAbort.signal,
       })) {
         if (event.type === "tool_call") {
@@ -662,6 +624,8 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
       streamFailure = error instanceof Error ? error : new Error(String(error));
     } finally {
       spinner.stop();
+      closeStream();
+      live.observeUsage(lastUsage);
       await Promise.all(executions);
       inputData.signal?.removeEventListener("abort", abortTurn);
     }
@@ -678,7 +642,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
       const recovered = await recoverAnswerFromEvidence({
         brainUrl: inputData.brainUrl,
         fallbackProvider: inputData.fallbackProvider,
-        messages: [...messages, ...brainEvidenceMessages],
+        messages: [...projected, ...brainEvidenceMessages],
         reasoning: inputData.reasoning,
         json: inputData.json,
         signal: inputData.signal,
@@ -779,6 +743,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
           continue;
         }
       }
+      live.finish(messages);
       finalText = assistantText;
       break;
     }
@@ -812,8 +777,8 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
       }
       if (toolLedger) {
         const ledgerMessage = toolLedger;
-        messages.push({ role: "user", content: ledgerMessage });
-        if (inputData.onCheckpoint) await inputData.onCheckpoint({ type: "user", content: ledgerMessage });
+        messages.push(receipt({ role: "user" as const, content: ledgerMessage }));
+        if (inputData.onCheckpoint) await inputData.onCheckpoint({ type: "user", content: ledgerMessage, data: { kind: "tool_ledger" } });
       }
     } else {
       const toolResultMessage = [
@@ -821,11 +786,13 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
         ...toolResultSections,
         toolLedger,
       ].filter(Boolean).join("\n");
-      messages.push({
-        role: "user",
-        content: toolResultMessage,
-      });
-      if (inputData.onCheckpoint) await inputData.onCheckpoint({ type: "user", content: toolResultMessage });
+      const row = { role:"user" as const, content:toolResultMessage };
+      const id = runId + "-" + step;
+      const name = scheduledRequests.length === 1 ? scheduledRequests[0].tool : "batch";
+      const safe = toolOutcomes.every(t => t.result.ok && t.requested.tool !== "live_compact_context");
+      messages.push(safe ? observation(row, id, name) : row);
+      if (inputData.onCheckpoint) await inputData.onCheckpoint({ type: "user", content: toolResultMessage,
+        ...(safe ? {data:{kind:"tool_observation", id, name}} : {}) });
     }
 
     if (streamFailure) {
@@ -839,7 +806,7 @@ export async function runCodeAgentLoopCore(inputData: InternalCodeAgentLoopInput
       messages.push({ role: "user", content: budgetVerdict.message });
       if (inputData.onCheckpoint) await inputData.onCheckpoint({ type: "user", content: budgetVerdict.message });
     }
-    const compaction = await compactNow();
+    const compaction = live.running ? null : await legacyCompact(inputData, messages, runId, runtimeAnchorCount);
     if (compaction) {
       if (inputData.json) {
         writeJsonLine({

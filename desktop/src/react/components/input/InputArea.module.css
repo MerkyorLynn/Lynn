@@ -2283,3 +2283,32 @@
     background: rgba(var(--accent-rgb), 0.18);
     border-radius: 999px;
 }
+
+.live-panel {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    display: grid;
+    gap: 6px;
+    width: min(244px, 80vw);
+    padding: 14px;
+    font-size: 12px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    background: var(--bg-secondary, #f5f0ea);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+}
+.live-panel :is(button, select) {
+    font: inherit;
+    color: inherit;
+    padding: 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-primary);
+    cursor: pointer;
+}
+.live-panel button:hover { border-color: var(--accent); }

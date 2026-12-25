@@ -385,6 +385,7 @@ export function createChatRoute(engine: any, hub: any, { upgradeWebSocket }: any
           (async () => {
             if (msg.type === "abort"
               || msg.type === "resume_stream"
+              || msg.type === "live_compact"
               || msg.type === "context_usage"
               || msg.type === "compact"
               || msg.type === "toggle_plan_mode") {

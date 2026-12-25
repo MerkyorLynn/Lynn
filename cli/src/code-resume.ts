@@ -1,6 +1,7 @@
 import { hasFlag, type ParsedArgs } from "./args.js";
 import type { ChatAssistantToolCall, ChatMessage } from "./brain-client.js";
 import { normalizePlanItems, type CodePlanItem } from "./plan-tool.js";
+import { observation, receipt } from "../../shared/live-compact/groups.js";
 import { latestSessionPath, readSessionLinesResult } from "./session/store.js";
 import type { ClientToolResult } from "./tools/types.js";
 
@@ -107,7 +108,10 @@ export async function loadResumeMessages(sessionPath: string, maxChars = 24_000)
   const turns = lines
     .flatMap((line): ChatMessage[] => {
       if (line.type === "user" && typeof line.content === "string" && line.content.trim()) {
-        return [{ role: "user", content: line.content }];
+        const message: ChatMessage = { role: "user", content: line.content };
+        if (line.data?.kind === "tool_observation" && typeof line.data.id === "string" && typeof line.data.name === "string")
+          return [observation(message,line.data.id,line.data.name)];
+        return [line.data?.kind === "tool_ledger" ? receipt(message) : message];
       }
       if (line.type === "assistant") {
         const toolCalls = sessionToolCalls(line.data?.tool_calls);

@@ -63,7 +63,7 @@ export class BrainConnectionError extends Error {
   readonly brainUrl: string;
 
   constructor(brainUrl: string, cause: unknown) {
-    super(formatBrainConnectionError(brainUrl, cause));
+    super(formatBrainConnectionError(brainUrl, cause), { cause });
     this.name = "BrainConnectionError";
     this.brainUrl = brainUrl;
   }
@@ -446,6 +446,10 @@ async function fetchBrainResponseWithRetry(request: BrainChatRequest, body: Reco
       return response;
     } catch (error) {
       lastError = error;
+      // Fetch rejects forbidden ports locally. Retrying the same URL can
+      // never reach Brain, so let an already configured provider handle it.
+      const cause = error instanceof BrainConnectionError ? error.cause : error;
+      if (cause instanceof TypeError && cause.cause instanceof Error && cause.cause.message === "bad port") break;
       if (attempt >= attempts) break;
       await sleep(brainRetryDelayMs(attempt), request.signal);
     }

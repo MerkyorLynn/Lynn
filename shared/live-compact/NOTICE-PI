@@ -1,0 +1,12 @@
+Pi Live Compact 0.3.0 incorporates portions of Penro Loop v1.2.0
+by Xiangjin Xie (向近, muzhi-xie), https://github.com/muzhi-xie/penro-loop
+Penro Loop: The Endless Ascent Inside a Finite Context Window, arXiv:2612.27532.
+
+Penro Loop is distributed under the Apache License, Version 2.0 (LICENSE-PENRO).
+Live Compact adapted the TypeScript policy, estimators, presets, read-target and
+transcript helpers, Pi adapter and model cards
+to JavaScript and integrated them with Pi session events, Shadow storage,
+ingress previews, model-tier protection and indexed recall. The original
+Live Compact code remains under the MIT license (LICENSE).
+
+This port adapts the ESM integration and safeguards from DSH Live Compact 1.2.4.

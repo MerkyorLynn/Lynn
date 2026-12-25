@@ -13,6 +13,7 @@ import {
 } from "../../shared/agent-run-lifecycle.js";
 import { redactToolArgs, resolveToolApproval } from "./code-tool-render.js";
 import type { CodeToolRequest } from "./code-tool-protocol.js";
+import { liveTool } from "../../shared/live-compact/engine.js";
 import { startCodexResponsesProxy } from "./codex-responses-proxy.js";
 import type { CodeAgentLoopInput, CodeAgentLoopResult } from "./code-agent-loop.js";
 import { nowIso, writeJsonLine } from "./jsonl.js";
@@ -266,6 +267,15 @@ async function handleServerRequest(
     return;
   }
   if (method === "item/tool/call") {
+    if (params.tool === liveTool.name && input.liveContext?.hasTool) {
+      try {
+        const result = input.liveContext.execute(params.arguments);
+        client.respond(request.id, { success: true, contentItems: [{ type: "inputText", text: JSON.stringify(result) }] });
+      } catch {
+        client.respond(request.id, { success: false, contentItems: [{ type: "inputText", text: "Invalid Live Compact request" }] });
+      }
+      return;
+    }
     client.respond(request.id, {
       contentItems: [{ type: "inputText", text: "Lynn did not register this dynamic tool for the current harness turn." }],
       success: false,
@@ -377,6 +387,7 @@ export async function runCodexHarnessLoop(input: CodeAgentLoopInput, options: Co
   let proxy;
   try {
     proxy = await startCodexResponsesProxy({
+      liveContext: input.liveContext,
       brainUrl: input.brainUrl,
       provider: input.fallbackProvider,
       reasoning: input.reasoning,
@@ -403,6 +414,7 @@ export async function runCodexHarnessLoop(input: CodeAgentLoopInput, options: Co
     env: { [proxyEnvKey]: proxy.bearerToken },
     configOverrides,
     clientVersion: readVersionInfo().version,
+    experimentalApi: input.liveContext?.running && protocol !== "legacy-kebab",
     ...options.clientOptions,
   });
   const state = { text: "", turnId: "" };
@@ -425,6 +437,9 @@ export async function runCodexHarnessLoop(input: CodeAgentLoopInput, options: Co
       cwd: path.resolve(input.toolCtx.cwd),
       approvalPolicy: appServerApprovalPolicy(input.toolCtx.approval, protocol),
       sandbox: appServerThreadSandbox(input, protocol),
+      ...(input.liveContext?.running && protocol !== "legacy-kebab" ? {
+        dynamicTools: [{ type: "function", name: liveTool.name, description: liveTool.description, inputSchema: liveTool.parameters }],
+      } : {}),
       ephemeral: true,
     });
     const threadId = textField(asObject(threadResponse.thread).id);

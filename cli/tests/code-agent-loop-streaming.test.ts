@@ -202,3 +202,32 @@ describe("streaming tool execution", () => {
     expect(output).toContain('"text":"streamed\\n"');
   });
 });
+
+it("recalls the middle of a 90,010 character file through the CLI Live Compact tool", async () => {
+  await fs.writeFile(path.join(tmp, "large.txt"), "a".repeat(45000) + "MIDDLE-123" + "b".repeat(45000));
+  vi.stubEnv("LYNN_DATA_DIR", path.join(tmp, "data"));
+  const sent: any[] = [];
+  try {
+    await withStreamServer((request, count, res) => {
+      const body = request as any;
+      sent.push(body);
+      if (count === 1) res.write(toolDelta(0,"large","read_file",{path:"large.txt",maxBytes:100000}));
+      else if (count === 2) {
+        const preview = body.messages.find((m:any) => m.tool_call_id === "large")?.content;
+        const target = preview?.match(/shadow:(ingress:\w+)/)?.[1];
+        res.write(toolDelta(0,"recall","live_compact_context",{action:"read",target,column:45000}));
+      } else res.write(sse({choices:[{delta:{content:"completed"}}]}));
+      res.end("data: [DONE]\n\n");
+    }, async url => {
+      await captureStdout(async () => {
+        expect(await runCode(parseArgs(["code","inspect large.txt","--cwd",tmp,"--brain-url",url,"--approval","never","--max-steps","4","--json"]))).toBe(0);
+      });
+    });
+    expect(sent).toHaveLength(3);
+    expect(sent[1].tools.some((t:any) => t.function.name === "live_compact_context")).toBe(true);
+    const preview = sent[1].messages.find((m:any)=>m.tool_call_id==="large").content;
+    expect(preview).toContain("shadow:ingress:");
+    expect(preview).not.toContain("MIDDLE-123");
+    expect(sent[2].messages.find((m:any)=>m.tool_call_id==="recall").content).toContain("MIDDLE-123");
+  } finally { vi.unstubAllEnvs(); }
+});

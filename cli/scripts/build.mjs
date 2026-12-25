@@ -56,5 +56,10 @@ await build({
   ],
 });
 
+const liveNotices = path.join(path.dirname(outfile), "live-compact-licenses");
+fs.mkdirSync(liveNotices, {recursive: true});
+for (const name of ["LICENSE", "LICENSE-PENRO", "LICENSE-PI", "NOTICE", "NOTICE-PI"]) {
+  fs.copyFileSync(path.join(path.resolve(root, ".."), "shared", "live-compact", name), path.join(liveNotices, name));
+}
 fs.chmodSync(outfile, 0o755);
 console.log(`[lynn-cli] built ${path.relative(root, outfile)}`);

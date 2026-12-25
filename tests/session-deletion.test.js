@@ -36,13 +36,14 @@ it('deletes the file, metadata, index and copied attachments but preserves exter
   const original = path.join(directory, 'original.txt');
   fs.writeFileSync(original, 'keep original');
   fs.writeFileSync(`${target}.files.json`, JSON.stringify({ files: [{ localPath: original, storageKind: 'external' }] }));
+  fs.mkdirSync(`${target}.penro`);
   fs.mkdirSync(`${target}.attachments`);
   fs.writeFileSync(path.join(`${target}.attachments`, 'copy.txt'), 'copy');
   for (const name of ['session-meta.json', 'session-titles.json']) fs.writeFileSync(path.join(sessionDir, name), JSON.stringify({ [target]: 'remove', 'remove.jsonl': 'remove', [keep]: 'keep' }));
   fs.writeFileSync(path.join(sessionDir, 'session-index.json'), JSON.stringify({ version: 1, sessions: [{ path: target }, { path: keep }] }));
   expect((await post('/sessions/delete', { path: target })).status).toBe(200);
   expect(engine.closeSession).toHaveBeenCalledWith(target);
-  for (const file of [target, `${target}.files.json`, `${target}.attachments`]) expect(fs.existsSync(file)).toBe(false);
+  for (const file of [target, `${target}.files.json`, `${target}.attachments`, `${target}.penro`]) expect(fs.existsSync(file)).toBe(false);
   expect(fs.readFileSync(original, 'utf8')).toBe('keep original');
   const freshEngine = { ...engine, listSessions: () => collectAgentSessionEntries({ agentsDir, agents: [{ id: 'agent-a', name: 'Agent' }] }) };
   const listed = await (await createSessionsRoute(freshEngine).request('/sessions')).json();
@@ -55,6 +56,7 @@ it('lists archives and clears only confirmed paths, leaving active and later arc
   const active = makeSession('active');
   const first = makeSession('first', true);
   const second = makeSession('second', true);
+  fs.mkdirSync(path.join(sessionDir, 'first.jsonl.penro'));
   fs.writeFileSync(path.join(sessionDir, 'session-titles.json'), JSON.stringify({ [path.join(sessionDir, 'first.jsonl')]: 'Original title' }));
   const listed = await (await route.request('/sessions/archived')).json();
   expect(listed.sessions.find(entry => entry.path === first).title).toBe('Original title');
@@ -63,6 +65,7 @@ it('lists archives and clears only confirmed paths, leaving active and later arc
   expect(fs.existsSync(first)).toBe(true);
   const response = await post('/sessions/cleanup', { paths: [first, second] });
   expect(await response.json()).toMatchObject({ ok: true, deleted: 2, failures: [] });
+  expect(fs.existsSync(path.join(sessionDir, 'first.jsonl.penro'))).toBe(false);
   expect(fs.existsSync(active)).toBe(true);
   expect(fs.existsSync(later)).toBe(true);
   const restarted = createSessionsRoute(engine);

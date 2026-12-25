@@ -4,6 +4,9 @@ import { streamBrainChat, type ChatMessage } from "../brain-client.js";
 import { buildSportsTurnInstruction } from "../../../server/chat/sports-turn-instruction.js";
 import { renderToolDetail, renderToolDetailsList, summarizeUsage, thinkingStatusLabel, type HumanBrainRenderState } from "../brain-render.js";
 import { resolveDefaultBrainUrl } from "../brain-url.js";
+import { observation } from "../../../shared/live-compact/groups.js";
+import { randomUUID as observationId } from "node:crypto";
+import { cliLive, liveCommand, liveCommands, toolPreview, withLiveTools } from "../live-context.js";
 import { compactChatMessages } from "../chat-compaction.js";
 import { applyChatRewind, beginChatRewindTurn, createChatRewindState, finishChatRewindTurn, maybeRecordChatRewindSnapshot, parseChatRewindCommand, renderChatRewind } from "../chat-rewind.js";
 import { readClipboardImage } from "../clipboard-image.js";
@@ -55,6 +58,7 @@ export const CHAT_SLASH_COMMANDS = [
   "/ptt",
   "/tools",
   "/providers",
+  ...liveCommands,
   "/help",
   "/exit",
   "/quit",
@@ -108,6 +112,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
   const dataDir = resolveDataDir(getStringFlag(args.flags, "data-dir"));
   let memoryFrame = buildMemoryContextFrameSync(dataDir);
   const messages: ChatMessage[] = resetCliRuntimeMessages(chatRouteLabel(cliProvider?.profile), memoryFrame);
+  let live = cliLive(cliProvider?.profile.model);
   const rewindState = createChatRewindState();
   let pendingRewind: { phase: "list" | "preview"; ordinal: number | null } | null = null;
   const brainRenderState: HumanBrainRenderState = {};
@@ -161,6 +166,8 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
       catch (error) { output.write(`${formatChatError(error)}\n\n`); }
       return "continue";
     }
+    const command = liveCommand(text, live);
+    if (command) { output.write(command + "\n\n"); return "continue"; }
     if (text === "/help") {
       output.write(`${t("chat.help")}\n\n`);
       return "continue";
@@ -292,6 +299,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
       return "continue";
     }
     if (text === "/clear") {
+      live = cliLive(cliProvider?.profile.model);
       messages.splice(0, messages.length, ...resetCliRuntimeMessages(chatRouteLabel(cliProvider?.profile), memoryFrame));
       rewindState.checkpoints = [];
       rewindState.active = null;
@@ -366,11 +374,11 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
     process.once("SIGINT", onSigint);
     messages.push({ role: "user", content });
     try {
-      renderChatCompaction(compactChatMessages(messages));
+      if (!live.running) renderChatCompaction(compactChatMessages(messages));
       if (mockBrain) {
         const answer = t("mock.response", { text: displayText });
         messages.push({ role: "assistant", content: answer });
-        renderChatCompaction(compactChatMessages(messages));
+        if (!live.running) renderChatCompaction(compactChatMessages(messages));
         output.write(`${answer}\n\n`);
         return "continue";
       }
@@ -413,6 +421,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
             });
             latestUsage = round.latestUsage || latestUsage;
             // One record per ROUND (final frame only) — session totals + cache-hit sampling.
+            live.observeUsage(round.lastUsageRaw);
             if (round.lastUsageRaw) recordUsageMetrics(runtimeMetrics, round.lastUsageRaw);
             decodeTps = round.decodeTps || decodeTps;
             const requests = round.toolRequests;
@@ -431,6 +440,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
               messages.push({ role: "assistant", content: round.assistant });
             }
             const fallbackSections: string[] = [];
+            let safeObservation = true;
             for (const request of requests) {
               toolSteps += 1;
               if (toolSteps > CHAT_MAX_TOOL_STEPS) {
@@ -439,7 +449,7 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
                 output.write(`\n${red(message, color)}\n\n`);
                 return "continue";
               }
-              const result = await runChatClientTool(request);
+              const result = await runChatClientTool(request, requests.length === 1 && round.structuredToolCalls);
               const section = formatChatClientToolSection(request, result);
               if (round.structuredToolCalls) {
                 messages.push({
@@ -449,11 +459,13 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
                   content: section,
                 });
               } else {
+                safeObservation &&= result.ok && request.tool !== "live_compact_context";
                 fallbackSections.push(section);
               }
             }
             if (!round.structuredToolCalls && fallbackSections.length) {
-              messages.push({ role: "user", content: `<lynn_local_tool_observations>\n${fallbackSections.join("\n\n")}\n</lynn_local_tool_observations>` });
+              const row = { role: "user" as const, content: `<lynn_local_tool_observations>\n${fallbackSections.join("\n\n")}\n</lynn_local_tool_observations>` };
+              messages.push(safeObservation ? observation(row, observationId(), requests.length === 1 ? requests[0].tool : "batch") : row);
             }
           }
         } catch (error) {
@@ -474,7 +486,8 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
         return "continue";
       }
       messages.push({ role: "assistant", content: finalAssistant });
-      renderChatCompaction(compactChatMessages(messages));
+      live.finish(messages);
+      if (!live.running) renderChatCompaction(compactChatMessages(messages));
       recordDecodeTps(runtimeMetrics, decodeTps);
       output.write(`\n${renderStatusBar({
         model: brainRenderState.provider ? modelDisplayName(brainRenderState.provider) : t("status.chat.prefix"),
@@ -517,10 +530,10 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
       inputData.spinner.start();
       for await (const event of streamBrainChat({
         brainUrl: inputData.brainUrl,
-        messages: inputData.messages,
+        messages: live.prepare(inputData.messages, { id: inputData.cliProvider?.profile.model }),
         reasoning: inputData.reasoning,
         fallbackProvider: inputData.cliProvider?.profile,
-        tools: codeToolDefinitions(),
+        tools: withLiveTools(live, codeToolDefinitions()),
         signal: inputData.signal,
       })) {
         if (event.type === "tool_call.delta") {
@@ -566,10 +579,12 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
     return { assistant, toolRequests: parseCodeToolRequests(assistant), structuredToolCalls: false, latestUsage, lastUsageRaw, decodeTps };
   }
 
-  async function runChatClientTool(request: CodeToolRequest): Promise<ClientToolResult> {
+  async function runChatClientTool(request: CodeToolRequest, alone: boolean): Promise<ClientToolResult> {
     const preview = formatDangerousToolPreview(request.tool, request.args, supportsColor(output));
     renderClientToolStart(request, process.stderr);
     try {
+      if (request.tool === "live_compact_context")
+        return { ok: true, tool: request.tool, output: live.execute(request.args, alone) };
       const effectiveApproval = await resolveToolApproval({
         tool: request.tool,
         approval: mode.approval,
@@ -605,6 +620,9 @@ export async function runChat(args: ParsedArgs, options: { intro?: boolean; brai
   }
 
   function formatChatClientToolSection(request: CodeToolRequest, result: ClientToolResult): string {
+    if (request.tool === "live_compact_context") return JSON.stringify(result);
+    const preview = toolPreview(live, request, result);
+    if (preview) return preview;
     const body = result.ok
       ? JSON.stringify(result.output ?? {}, null, 2)
       : `ERROR: ${result.error || "tool failed"}`;

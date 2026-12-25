@@ -695,6 +695,11 @@ if (isWin) {
   ].join("\n"));
   fs.chmodSync(wrapper, 0o755);
 }
+const liveNotices = path.join(outDir, "live-compact-licenses");
+fs.mkdirSync(liveNotices, {recursive: true});
+for (const name of ["LICENSE", "LICENSE-PENRO", "LICENSE-PI", "NOTICE", "NOTICE-PI"]) {
+  fs.copyFileSync(path.join(ROOT, "shared", "live-compact", name), path.join(liveNotices, name));
+}
 console.log("[build-server] wrapper created");
 
 console.log("[build-server] Done!");

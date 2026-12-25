@@ -1,4 +1,4 @@
-export type ClientToolName = "read_file" | "write_file" | "apply_patch" | "edit" | "grep" | "glob" | "bash" | "update_plan" | "update_working_checkpoint" | "web_scan" | "exit_plan_mode" | "load_skill";
+export type ClientToolName = "live_compact_context" | "read_file" | "write_file" | "apply_patch" | "edit" | "grep" | "glob" | "bash" | "update_plan" | "update_working_checkpoint" | "web_scan" | "exit_plan_mode" | "load_skill";
 
 export interface ClientToolResult {
   ok: boolean;

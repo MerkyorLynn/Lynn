@@ -56,6 +56,8 @@ formatDangerousToolPreview,
 resolveToolApproval
 } from "../code-tool-render.js";
 import { runUltraCodeBranch, ultraEnabled } from "../code-ultra-command.js";
+import { cliLive, liveCommand, liveCommands } from "../live-context.js";
+import { liveEnabled } from "../../../shared/live-compact/engine.js";
 import { runCodexHarnessLoop } from "../codex-harness-loop.js";
 import {
 resolveCodeHarnessSelection,
@@ -219,7 +221,10 @@ async function runCodeInteractive(args: ParsedArgs): Promise<number> {
   output.write(renderCodeIntro(mode, reasoning, { color: supportsColor(output), modelLabel: codeRouteLabel(false, cliProvider?.profile) }));
   const histFile = historyPath();
   const history = loadHistory(histFile);
+  let live = cliLive(cliProvider?.profile.model);
+  const selected: { preset?: string; frozen?: boolean } = {};
   const slashCommands = [
+    ...liveCommands,
     "/yolo",
     "/ask",
     "/model",
@@ -271,6 +276,16 @@ async function runCodeInteractive(args: ParsedArgs): Promise<number> {
       if (isLocalExitText(text)) break;
       history.push(text);
       appendHistory(text, histFile);
+      const command = liveCommand(text, live);
+      if (command) {
+        if (command.startsWith("Live Compact ·")) {
+          const action = text.trim().split(/\s+/)[1];
+          if (action === "preset") selected.preset = live.status().preset;
+          if (action === "freeze" || action === "unfreeze") selected.frozen = live.status().frozen;
+        }
+        output.write(command + "\n\n");
+        continue;
+      }
       if (text === "/help") {
         output.write(`${t("code.help")}\n\n`);
         continue;
@@ -444,7 +459,14 @@ async function runCodeInteractive(args: ParsedArgs): Promise<number> {
         },
       };
       try {
-        await runCodeTask(taskArgs, text, false, { compact: true });
+        await runCodeTask(taskArgs, text, false, { compact: true, onLive: session => {
+          live = session;
+          if (!session.running) return;
+          const current = session.status();
+          if (selected.preset && selected.preset !== current.preset) session.control("preset", selected.preset);
+          if (selected.frozen !== undefined && selected.frozen !== current.frozen)
+            session.control(selected.frozen ? "freeze" : "unfreeze");
+        } });
       } catch (error) {
         const message = formatBrainRecoveryHint(error);
         errorOutput.write(`• ${message}\n`);
@@ -474,6 +496,7 @@ async function runCodeTask(
   json: boolean,
   options: {
     compact?: boolean;
+    onLive?: (live: ReturnType<typeof cliLive>) => void;
     onEvent?: (event: CodeAgentEvent) => void;
     requestApproval?: (request: CodeAgentApprovalRequest) => Promise<CodeAgentApprovalDecision>;
     signal?: AbortSignal;
@@ -553,7 +576,7 @@ async function runCodeTask(
     }
   }
   const resumePath = await resolveCodeResumePath(getStringFlag(args.flags, "resume"), dataDir);
-  const resumeMessages = resumePath ? await loadResumeMessages(resumePath) : [];
+  const resumeMessages = resumePath ? await loadResumeMessages(resumePath, liveEnabled() && harness !== "codex" ? Infinity : undefined) : [];
   const resumeDiag = resumePath ? summarizeResumeMessages(resumeMessages) : null;
   const resumeInfo = resumePath ? await readResumeSessionInfo(resumePath) : null;
   const resumePlan = resumePath ? extractLatestPlan(resumeMessages) : [];
@@ -678,7 +701,10 @@ async function runCodeTask(
     if (json) writeJsonLine({ type: "session.checkpoint", ts: nowIso(), path: liveSessionPath, line: "user" });
     options.onEvent?.({ type: "session.checkpoint", path: liveSessionPath, line: "user" });
   }
+  const liveContext = cliLive(cliProvider?.profile.model, liveSessionPath || undefined, undefined, dataDir);
+  if (liveContext) options.onLive?.(liveContext);
   const loopInput: CodeAgentLoopInput = {
+    liveContext,
     task: taskText,
     context,
     brainUrl,

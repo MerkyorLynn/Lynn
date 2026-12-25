@@ -1,3 +1,5 @@
+import { projectResponses } from "./live-responses.js";
+import type { LiveContext } from "../../shared/live-compact/engine.js";
 import crypto from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import {
@@ -17,6 +19,7 @@ import type { ReasoningOptions } from "./reasoning.js";
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 
 export interface CodexResponsesProxyOptions {
+  liveContext?: LiveContext;
   brainUrl: string;
   provider?: CliProviderProfile | null;
   reasoning: ReasoningOptions;
@@ -154,6 +157,7 @@ async function handleDirectByok(
       tools: asCliTools(normalized.tools),
       signal: abort.signal,
     }, options.provider)) {
+      if (event.type === "usage") options.liveContext?.observeUsage(event.usage);
       const chunk = toResponsesChunk(event);
       if (chunk) emitter.onChunk(chunk);
     }
@@ -253,6 +257,7 @@ export async function startCodexResponsesProxy(options: CodexResponsesProxyOptio
       return;
     }
     try {
+      rawBody = projectResponses(rawBody, options.liveContext);
       if (options.provider) await handleDirectByok(req, res, rawBody, { ...options, provider: options.provider });
       else await handleBrainForward(req, res, rawBody, options);
     } catch (error) {

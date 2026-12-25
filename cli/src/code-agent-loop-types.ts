@@ -26,6 +26,8 @@ export interface CodeAgentLoopInput {
   output: NodeJS.WriteStream;
   imagePaths?: string[];
   resumeMessages?: ChatMessage[];
+  liveSessionPath?: string;
+  liveContext?: import("../../shared/live-compact/engine.js").LiveContext;
   memoryFrame?: string;
   onCheckpoint?: (line: { type: "user" | "assistant" | "tool"; content: string; data?: Record<string, unknown> }) => Promise<void>;
   onEvent?: (event: CodeAgentEvent) => void;

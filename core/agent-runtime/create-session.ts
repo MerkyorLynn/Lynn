@@ -1,4 +1,6 @@
 import path from "node:path";
+import { tmpdir } from "node:os";
+import { LiveContext, liveEnabled, liveTool } from "../../shared/live-compact/engine.js";
 import { randomUUID } from "node:crypto";
 import { registerCreatedToolFiles } from "../../lib/session-tool-files.js";
 import { isPrivateHost } from "../../shared/network-address.cjs";
@@ -176,6 +178,8 @@ export class LynnAgentSession {
   private activeTurnAllowsTaskTools = true;
   private activeTurnId: string | null = null;
   private activeTurnClosed = false;
+  private readonly live: LiveContext;
+  private liveSingleCall = false;
   private readonly liveCompactionSettings: LiveCompactionSettings;
   private readonly liveCompactionStore: LiveCompactionStore;
   private readonly liveCompactionQueue: LiveCompactionCaptureQueue;
@@ -203,7 +207,20 @@ export class LynnAgentSession {
     catch { this.requestHeaderOrigin = undefined; }
     this.requestMetadata = options.requestMetadata;
     this.getModelCallTimeouts = options.getModelCallTimeouts || readModelCallTimeouts;
-    this.liveCompactionSettings = resolveLiveCompactionSettings(options.liveCompaction || {});
+    // Explicit legacy planner tuning remains supported. Never run two writers.
+    const legacy = options.liveCompaction?.minTokens != null || process.env.LYNN_LIVE_COMPACTION === "legacy";
+    const enabled = options.liveCompaction?.enabled ?? liveEnabled();
+    this.live = new LiveContext((this.sessionManager.getSessionFile?.() ||
+      path.join(tmpdir(), "lynn-ephemeral-" + randomUUID())) + ".penro", this.model, enabled && !legacy);
+    if (this.live.running) {
+      for (const entry of this.sessionManager.getBranch?.() ?? []) {
+        if (entry.type !== "message") continue;
+        const {message, metadata} = entry as import("./session-manager.js").MessageEntry;
+        if (message?.role === "tool" && message.tool_call_id && metadata?.failure)
+          this.live.observeTool(message.tool_call_id, message.name || "", {}, true);
+      }
+    }
+    this.liveCompactionSettings = resolveLiveCompactionSettings({ ...options.liveCompaction, enabled: enabled && legacy });
     this.liveCompactionStore = new LiveCompactionStore(
       this.sessionManager.getSessionDir() || path.join(this.cwd, ".lynn-live-compact"),
       this.sessionManager.getSessionId(),
@@ -312,7 +329,9 @@ export class LynnAgentSession {
       const message = entry.message as ChatMessage;
       return `${message.role}: ${bounded(contentToText(message.content), 1600)}`;
     }).join("\n\n"), 16_000);
-    this.sessionManager.appendCompaction(summary, entries[cut].id, Number(usage.usedTokens), { strategy: "extractive" });
+    const snapshot = this.live.snapshot(entries.map(entry => entry.message as ChatMessage));
+    const anchor = snapshot ? "\nOriginal messages: live_compact_context read " + snapshot : "";
+    this.sessionManager.appendCompaction(summary + anchor, entries[cut].id, Number(usage.usedTokens), { strategy: "extractive", snapshot });
     this.agent.replaceMessages(this.sessionManager.buildSessionContext().messages);
     this.emit({ type: "auto_compaction_end", tokensBefore: usage.usedTokens, tokensAfter: this.getContextUsage().usedTokens });
   }
@@ -389,7 +408,16 @@ export class LynnAgentSession {
     if (stepExecute && !tools.some((tool) => toolNameKey(tool.name) === toolNameKey(STEP_EXECUTE_TOOL_NAME))) {
       tools.push(stepExecute);
     }
+    if (this.live.hasTool && !tools.some(t => t.name === liveTool.name)) {
+      tools.push({ ...liveTool, execute: async (_id: string, args: unknown) => ({
+        content: [{ type: "text", text: JSON.stringify(this.live.execute(args, this.liveSingleCall)) }],
+      }) });
+    }
     return tools;
+  }
+
+  liveCompactControl(action?: string, preset?: string) {
+    return this.live.control(action, preset);
   }
 
   private getFallbackTools(): RuntimeTool[] {
@@ -529,7 +557,10 @@ export class LynnAgentSession {
   }
 
   getContextUsage(): Record<string, unknown> {
-    return { usedTokens: Math.ceil(JSON.stringify(this.messages).length / 4), maxTokens: this.model.contextWindow || 0, estimated: true };
+    const live = this.live.status();
+    const usedTokens = live.activeTokens || Math.ceil(JSON.stringify(this.messages).length / 4);
+    const maxTokens = this.model.contextWindow || live.window;
+    return { usedTokens, maxTokens, tokens: usedTokens, contextWindow: maxTokens, estimated: true };
   }
 
   _buildRuntime(opts?: { activeToolNames?: string[]; signal?: AbortSignal }): Record<string, unknown> {
@@ -580,6 +611,7 @@ export class LynnAgentSession {
       turnId: this.activeTurnId || undefined,
     });
     this.agent.replaceMessages(this.sessionManager.buildSessionContext().messages || []);
+    this.live.finish(this.messages);
     this.closeTurnForLiveCompaction();
     this.agent.replaceMessages(this.sessionManager.buildSessionContext().messages || []);
     this.emit({ type: "message_end", role: "assistant", message: finalMessage });
@@ -757,6 +789,7 @@ export class LynnAgentSession {
               name: toolCall.function.name,
               content: toolResultToMessageContent(toolResult),
             };
+            this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult));
             workingMessages.push(toolMessage);
             this.sessionManager.appendMessage(toolMessage, {
               origin: "tool_result",
@@ -858,6 +891,7 @@ export class LynnAgentSession {
           });
           return;
         }
+        this.liveSingleCall = result.toolCalls.length === 1;
         const toolRoundId = randomUUID();
         const assistantForHistory: ChatMessage = {
           role: "assistant",
@@ -874,6 +908,7 @@ export class LynnAgentSession {
         for (const toolCall of result.toolCalls) {
           const toolResult = await this.executeToolCall(toolCall, undefined, turnController.signal);
           if (turnController.signal.aborted) return;
+          this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult));
           const content = toolResultToMessageContent(toolResult);
           const toolMessage: ChatMessage = {
             role: "tool",
@@ -953,6 +988,7 @@ export class LynnAgentSession {
   }> {
     if (this.disposed) throw new DOMException("Session is closed", "AbortError");
     const model = options.model || this.activeTurnModel || this.model;
+    const projected = options.tools === undefined ? this.live.prepare(messages, model) : messages;
     const tools = filterToolsForTurn(
       options.tools ?? this.getAllTools(),
       {
@@ -962,7 +998,9 @@ export class LynnAgentSession {
       },
     );
     const streamTextImmediately = options.streamText ?? tools.length === 0;
-    const body = buildRequestBody(model, messages, tools, this.thinkingLevel);
+    const body = buildRequestBody(model, projected, tools, this.thinkingLevel);
+    if (this.live.running && options.tools === undefined && isBrainProvider(model.provider))
+      body.stream_options = { include_usage: true };
     if (options.tools?.length === 0) body.tool_choice = "none";
     const requestUrl = chatCompletionsUrl(model);
     const headers: Record<string, string> = {
@@ -996,6 +1034,7 @@ export class LynnAgentSession {
       const decoder = new TextDecoder();
       const toolDeltas = new Map<number, StreamToolCallAccumulator>();
       let buffer = "";
+      let lastUsage: unknown;
       let finishReason: string | null | undefined;
       streamLoop: while (true) {
         const { value, done } = await reader.read();
@@ -1010,6 +1049,7 @@ export class LynnAgentSession {
           this.handleLynnSideEvent(payload, isBrainProvider(model.provider), messages);
           const chunk = parsePayload(payload);
           if (!chunk) continue;
+          if ("usage" in chunk && chunk.usage) lastUsage = chunk.usage;
           if (chunk.error && !chunk.choices) throw new Error(typeof chunk.error === "string" ? chunk.error : maybeJson(chunk.error));
           for (const choice of chunk.choices || []) {
             if (choice.finish_reason != null) finishReason = choice.finish_reason;
@@ -1036,6 +1076,7 @@ export class LynnAgentSession {
           }
         }
       }
+      if (options.tools === undefined) this.live.observeUsage(lastUsage);
       const content = textParts.join("");
       const toolCalls = finalizeToolCalls(toolDeltas);
       const allowsTextCalls = /^local(?:-|$)/i.test(model.provider)

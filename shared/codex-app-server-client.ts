@@ -13,6 +13,7 @@ export interface CodexAppServerMessage {
 }
 
 export interface CodexAppServerClientOptions {
+  experimentalApi?: boolean;
   command?: string;
   commandArgs?: string[];
   cwd?: string;
@@ -141,7 +142,7 @@ export class CodexAppServerClient {
         title: this.options.clientTitle,
         version: this.options.clientVersion,
       },
-      capabilities: null,
+      capabilities: this.options.experimentalApi ? { experimentalApi: true } : null,
     }));
     this.notify("initialized");
     return initialized;
