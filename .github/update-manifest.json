@@ -9,7 +9,20 @@
       "default": "https://download.merkyorlynn.com/download.html",
       "win32-x64": "https://download.merkyorlynn.com/downloads/Lynn-0.87.8-Windows-Setup.exe"
     },
-    "integrity": {}
+    "integrity": {
+      "Lynn-0.87.8-Windows-Setup.exe": {
+        "size": 211739997,
+        "sha512": "WCbPushbwHRU3UayvOJX5k2vNdH7ZcL1Iy/xRW0HLKcjtZlx/jSKeMQQb4aHDd5K0WSYECXJs4R7e4Gvg3/T4A=="
+      },
+      "Lynn-0.87.8-macOS-arm64.dmg": {
+        "size": 175832147,
+        "sha512": "D+m99MPEiC2QGkXVbks9eLGo5HVRy2P1Fm84+OdszLby199kDD4ufbMfX2oYlioFc8DY9G006VHbn6wpuNZgaA=="
+      },
+      "Lynn-0.87.8-macOS-x64.dmg": {
+        "size": 183445848,
+        "sha512": "MhdgeIOv/ZLvytGbL7ufzNdbeGP5lCMqVBEViCdg/d/sX/rnHAb+VwgEkkGIzWtXKMG3UfJvExNp7dxVTeWehg=="
+      }
+    }
   },
   "version": "0.87.8",
   "notes": "# Lynn v0.87.8\n\n## 国内镜像站下载（推荐）\n\n- [Windows x64](https://download.merkyorlynn.com/downloads/Lynn-0.87.8-Windows-Setup.exe)\n- [macOS Apple Silicon](https://download.merkyorlynn.com/downloads/Lynn-0.87.8-macOS-arm64.dmg)\n- [macOS Intel](https://download.merkyorlynn.com/downloads/Lynn-0.87.8-macOS-x64.dmg)\n- [Linux x64 Debian](https://download.merkyorlynn.com/downloads/lynn_0.87.8_amd64.deb)\n- [Linux x64 AppImage](https://download.merkyorlynn.com/downloads/Lynn-0.87.8.AppImage)\n\n```bash\nnpm install -g --force \"https://download.merkyorlynn.com/downloads/cli/lynn-cli-0.87.8.tgz\"\n```\n\n## 更新内容\n\n- GUI 和 CLI 加入 Live Compact。大段文件、终端和 MCP 输出可先看预览，再按行、列或关键词取回原文。\n- 本地小切保留近期工具结果。Penro Loop 结合上下文余量、缓存和复用成本，邀请模型折叠已经完成的阶段。可在归档目录回查证据。\n- 点击输入框旁的上下文用量或在 CLI 输入 `/live-compact` 查看统计、选择预设或冻结新的压缩。冻结期间仍可查阅已有归档。\n- 支持长任务恢复，保护不完整的工具调用和签名推理记录。更新桌面与 CLI 依赖。\n\n## What changed\n\n- Live Compact previews large file, shell and MCP results. Retrieve original evidence by line, column or keyword.\n- Local cuts keep recent tool rounds. Penro Loop weighs available space, cache and reuse costs before asking the model to fold completed stages.\n- Inspect activity, change presets or freeze new changes from the context meter or `/live-compact`. Archived evidence stays readable while frozen.\n- Preserve incomplete tool calls and signed reasoning across long tasks. Update desktop and CLI dependencies.",
@@ -21,6 +34,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "keyId": "ffa3971594e9a925",
-    "value": "A/8yp58vAf0vCXgDpUFvbI71o5yOiGiTQgqlyEXO3Jb0VhvCuuoje4yLauvPTp2FbjPuQYcHKJ2stQM9WSrfCw=="
+    "value": "3+3I9vCekV/PTh84fqxbRn3ClEKftXKi+7YfY7sKGsY01HbunOMS1qip+sYwIZDO5PiXi2h+sm48yUnpNdxLBw=="
   }
 }
