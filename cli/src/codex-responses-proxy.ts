@@ -219,11 +219,36 @@ async function handleBrainForward(req: IncomingMessage, res: ServerResponse, raw
     res.end();
     return;
   }
+  // Observe only the final usage frame. Forward bytes as received, even for
+  // non-JSON payloads, partial UTF-8 characters or an oversized event.
   const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "", observed = false, overflow = false;
+  const observe = (chunk: string, done = false) => {
+    if (observed || !options.liveContext?.running) return;
+    const lines = (pending + chunk).split("\n");
+    pending = done ? "" : lines.pop() || "";
+    for (const line of lines) {
+      if (overflow) { overflow = false; continue; }
+      if (!line.includes('"usage"')) continue;
+      try {
+        const event = JSON.parse(line.replace(/^data:\s*/, ""));
+        if (event.type && !["response.completed","response.incomplete","response.failed"].includes(event.type)) continue;
+        const usage = event.response?.usage || event.usage;
+        if (usage) {
+          options.liveContext.observeUsage(usage);
+          observed = true;
+          return;
+        }
+      } catch { /* Malformed or unrelated events stay transparent. */ }
+    }
+    if (pending.length > 2_000_000) { pending = ""; overflow = true; }
+  };
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) { observe(decoder.decode(), true); break; }
+      if (!observed && options.liveContext?.running) observe(decoder.decode(value, {stream:true}));
       if (!res.write(value)) await new Promise<void>((resolve) => res.once("drain", resolve));
     }
     res.end();

@@ -48,6 +48,7 @@ export class LiveContext {
   private surface: Group[] = [];
   private visible = new Set<string>();
   private failures = new Set<string>();
+  private ptc = new Map<string, {name:string; arguments?:unknown}[]>();
   private reads = new Map<string, number>();
   private pending = new Map<string, number>();
   private step = 0;
@@ -142,10 +143,20 @@ export class LiveContext {
       this.usage.cached += hit;
     }
   }
-  observeTool(id: string, name: string, args: unknown, failed: boolean) {
+  observeTool(id: string, name: string, args: unknown, failed: boolean, details?: unknown) {
     if (!this.running) return;
     if (failed) { this.failures.add(id); return; }
     if (this.state.frozen || name === liveTool.name) return;
+    if (name === "run_code") {
+      // Only execution receipts, never request flags supplied by the model.
+      const events = (details as {ptcDispatches?:unknown})?.ptcDispatches;
+      if (Array.isArray(events) && events.length && events.every(e => e && typeof e.name === "string")) {
+        this.ptc.set(id, events);
+        for (const e of events) if (!e.isError && e.ok !== false && e.name !== "run_code")
+          this.observeTool(id, e.name, e.arguments, false);
+      }
+      return;
+    }
     for (const key of collectReadTargets(name, args, this.root)) {
       const at = this.reads.get(key);
       if (at !== undefined && at < this.step) this.policy.onReuseObserved(this.step - at, false);
@@ -166,7 +177,7 @@ export class LiveContext {
       }
       if (this.state.frozen || (process.env.SPINE_INGRESS_OFFLOAD ?? process.env.PI_LIVE_COMPACT_INGRESS_OFFLOAD) === "0") return;
       const label = key.slice(0, 32);
-      const result = ingress({ policy: this.policy, root: this.root, rates: this.rates, estimate,
+      const result = ingress({ dispatches: this.ptc.get(id), policy: this.policy, root: this.root, rates: this.rates, estimate,
         latest: this.usage.latest || this.active, cacheWriteMultiplier: this.cacheWriteMultiplier }, label, name, args, text);
       if (!result) return;
       const target = "ingress:" + label;
@@ -364,6 +375,18 @@ export class LiveContext {
     this.active = total(next);
     this.grant = undefined;
     return { saved, targets: items.map(i => i.target) };
+  }
+
+  // Synthesis/continuation has no context tool. Preserve the same projection
+  // without scheduling new maintenance or carrying a stale grant into a retry.
+  synthesis<T extends Message>(rows: T[], route: Route): T[] {
+    this.grant = undefined;
+    if (!this.running || appendOnlyReason(process.env.PI_LIVE_COMPACT_APPEND_ONLY_GUARD || "auto",route,rows)) return rows;
+    try { return this.project(rows).flatMap(wireRows) as T[]; }
+    catch {
+      this.warning = "original-context-retained";
+      return rows;
+    }
   }
 
   invalidateRequest() {

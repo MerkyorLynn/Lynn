@@ -789,7 +789,7 @@ export class LynnAgentSession {
               name: toolCall.function.name,
               content: toolResultToMessageContent(toolResult),
             };
-            this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult));
+            this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult), toolResult.details);
             workingMessages.push(toolMessage);
             this.sessionManager.appendMessage(toolMessage, {
               origin: "tool_result",
@@ -836,6 +836,7 @@ export class LynnAgentSession {
       const messages: ChatMessage[] = system ? [{ role: "system", content: system }, ...baseContext] : [...baseContext];
       fallbackMessages = messages;
       const maxToolRounds = 3;
+      let maintenanceRounds = 0;
       for (let round = 0; round < maxToolRounds; round += 1) {
         const result = await this.callModel(messages, { model: turnModel });
         if (turnController.signal.aborted) return;
@@ -908,7 +909,7 @@ export class LynnAgentSession {
         for (const toolCall of result.toolCalls) {
           const toolResult = await this.executeToolCall(toolCall, undefined, turnController.signal);
           if (turnController.signal.aborted) return;
-          this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult));
+          this.live.observeTool(toolCall.id, toolCall.function.name, toolCall.function.arguments, !!failureMetadataFromToolResult(toolResult), toolResult.details);
           const content = toolResultToMessageContent(toolResult);
           const toolMessage: ChatMessage = {
             role: "tool",
@@ -927,6 +928,14 @@ export class LynnAgentSession {
         }
         this.agent.replaceMessages(this.sessionManager.buildSessionContext().messages || []);
         fallbackMessages = messages;
+        // Reads and folds have no external side effects. Bound them separately
+        // so a maintenance request does not consume a normal execution round.
+        if (this.live.running && this.liveSingleCall && result.toolCalls[0].function.name === liveTool.name &&
+            maintenanceRounds < 4) {
+          maintenanceRounds++;
+          round--;
+          continue;
+        }
         if (this.shouldAutoDelegateToStep(messages, round)) {
           const handled = await this.finishWithFallback(messages, "tool_round_limit", turnModel, turnController.signal);
           if (handled) return;
@@ -988,7 +997,7 @@ export class LynnAgentSession {
   }> {
     if (this.disposed) throw new DOMException("Session is closed", "AbortError");
     const model = options.model || this.activeTurnModel || this.model;
-    const projected = options.tools === undefined ? this.live.prepare(messages, model) : messages;
+    const projected = options.tools === undefined ? this.live.prepare(messages, model) : this.live.synthesis(messages, model);
     const tools = filterToolsForTurn(
       options.tools ?? this.getAllTools(),
       {

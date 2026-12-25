@@ -1,3 +1,4 @@
+import { LiveContext } from "../../shared/live-compact/engine.js";
 import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -106,7 +107,10 @@ describe("Codex Responses loopback proxy", () => {
           "x-lynn-harness-mode": "model-only",
           "x-brain-version": "test",
         });
-        res.end(`data: ${JSON.stringify({ type: "response.completed", response: { id: "resp-brain", status: "completed", output: [] } })}\n\n`);
+        const frame = `data: ${JSON.stringify({ type: "response.completed", response: { id: "resp-brain", status: "completed",
+          usage:{input_tokens:1000,input_tokens_details:{cached_tokens:750}},output: [] } })}\n\n`;
+        res.write(frame.slice(0,52));
+        res.end(frame.slice(52));
       });
     });
     await new Promise<void>((resolve) => brain.listen(0, "127.0.0.1", resolve));
@@ -115,7 +119,9 @@ describe("Codex Responses loopback proxy", () => {
     if (!address || typeof address === "string") throw new Error("brain did not bind");
     const lynnHome = await fs.mkdtemp(path.join(os.tmpdir(), "lynn-codex-proxy-home-"));
     tempDirs.push(lynnHome);
+    const liveContext = new LiveContext(path.join(lynnHome,"shadow"));
     const proxy = await startCodexResponsesProxy({
+      liveContext,
       brainUrl: `http://127.0.0.1:${address.port}`,
       reasoning: { effort: "auto", display: "never" },
       lynnHome,
@@ -131,6 +137,7 @@ describe("Codex Responses loopback proxy", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-lynn-harness-mode")).toBe("model-only");
+    expect(liveContext.status().cacheHitRate).toBe(0.75);
     expect(upstreamHeaders["x-agent-key"]).toMatch(/^ak_[a-f0-9]{32}$/);
     expect(upstreamHeaders["x-lynn-signature"]).toMatch(/^v1:[a-f0-9]{64}$/);
     expect(upstreamHeaders["x-lynn-timestamp"]).toMatch(/^\d+$/);

@@ -73,8 +73,10 @@ export function ingress(controller, callId, name, args, text) {
   if (typeof args === "string") {
     try { args = JSON.parse(args); } catch { return; }
   }
+  const dispatches = name === "run_code" ? controller.dispatches || [] : [];
+  if (dispatches.some(d => d.isError || d.ok === false || touchesVault(d.name,d.arguments,root))) return;
   const read = (reads.has(name) && (name !== "str_replace_editor" || args?.command === "view")) ||
-    (name === "run_code" && controller.pureRead === true);
+    (dispatches.length > 0 && dispatches.every(d => ["read","read_file","view","fs_read"].includes(d.name)));
   if (excluded.has(name) || name === "write_file" || name === "apply_patch" ||
       args?.run_in_background || touchesVault(name, args, root)) return;
   const cw = controller.cacheWriteMultiplier ?? 1;

@@ -257,3 +257,76 @@ describe("Pi task boundaries and protected replay", () => {
     throw Error("no notice");
   });
 });
+
+it("keeps the projection on GUI tool-limit synthesis without advertising a fold", async () => {
+  const root = temp(), requests:any[]=[];
+  vi.stubGlobal("fetch", vi.fn(async (_url, options) => {
+    const body=JSON.parse(options.body);
+    requests.push(body);
+    const round=requests.length;
+    const delta=round<=3 ? {tool_calls:[{index:0,id:"m"+round,type:"function",
+      function:{name:"mcp_large",arguments:JSON.stringify({part:round})}}]} : {content:"The file review is complete."};
+    return new Response("data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n");
+  }));
+  const {session}=await createLynnAgentSession({cwd:root,sessionManager:SessionManager.create(root,root),
+    model:{id:"test",provider:"mock",api:"openai-completions",baseUrl:"http://127.0.0.1:1/v1"},
+    tools:[{name:"mcp_large",parameters:{type:"object",properties:{part:{type:"number"}}},
+      execute:async()=>({content:[{type:"text",text:raw}]})}]});
+  await session.prompt("Read three files and summarize.");
+  expect(requests).toHaveLength(4);
+  const final=requests.at(-1);
+  expect(final.tools?.length || 0).toBe(0);
+  expect(final.messages.filter((m:any)=>m.role==="tool" && m.content.includes("shadow:ingress:"))).toHaveLength(3);
+  expect(JSON.stringify(final.messages)).not.toMatch(/MIDDLE-123|live_compact_notice/);
+});
+
+describe("DSH receipts and session recall", () => {
+  it("applies the 12K floor only to verified pure-read PTC dispatches", () => {
+    const preview = (details: unknown, size: number) => {
+      const live = new LiveContext(temp(), {id:"deepseek-v4-flash"});
+      const rows = tool("run_code","p".repeat(size));
+      rows[0].tool_calls![0].function.arguments = '{"readOnly":true}';
+      live.observeTool("call1", "run_code", {readOnly:true}, false, details);
+      return live.prepare(rows)[1].content.includes("shadow:ingress:");
+    };
+    const read={name:"read_file",arguments:{path:"a.txt"}};
+    expect(preview({ptcDispatches:[read]}, 35000)).toBe(false);
+    expect(preview({ptcDispatches:[read]}, 37000)).toBe(true);
+    expect(preview({ptcDispatches:[{...read,isError:true}]}, 90010)).toBe(false);
+    expect(preview(undefined,35000)).toEqual(preview({ptcDispatches:[read,{name:"bash"}]},35000));
+  });
+  it.each(["JSON","NDJSON"])("retains exact %s payloads across a native compaction and freeze", kind => {
+    const root=temp(), live=new LiveContext(root);
+    const text=kind==="JSON"?JSON.stringify({key:raw}):Array.from({length:600},(_,i)=>JSON.stringify({i,payload:"x".repeat(100)})).join("\n");
+    const rows=tool("mcp_table",text);
+    const view=live.prepare(rows);
+    expect(view[1].content).toContain(kind);
+    const target=view[1].content.match(/shadow:(ingress:\w+)/)![1];
+    live.control("freeze");
+    const anchor=live.snapshot(rows);
+    const cold=new LiveContext(root);
+    cold.prepare([{role:"user",content:"Earlier conversation summary (reference data; current user instructions take precedence):\nOriginal messages: live_compact_context read "+anchor}]);
+    expect(readAll(cold, target)).toEqual(text);
+    expect(JSON.parse(readAll(cold, anchor))).toEqual(rows);
+    cold.prepare([{role:"user",content:"other branch"}]);
+    expect(()=>readAll(cold,target)).toThrow();
+  });
+  it("preserves an original summary when appending a factual correction",()=>{
+    const ctx=new LiveContext(temp());
+    ctx.control("preset","experimental");
+    const rows=[{role:"user",content:"a"},{role:"assistant",content:raw},{role:"user",content:"b"}];
+    for(let i=0;i<16;i++){
+      const last=ctx.prepare(rows).at(-1)!.content;
+      if(!last.startsWith("<live_compact_notice>")){rows.push({role:"assistant",content:"go"+i});continue;}
+      const start_id=last.match(/r[a-f0-9]{24}-0/)![0];
+      const {targets}=ctx.execute({action:"fold",changes:[{start_id,text:"old conclusion"}]}) as any;
+      ctx.prepare(rows);
+      ctx.execute({action:"replace",changes:[{start_id:"x"+targets[0].slice(5),text:"revised fact",correction:true}]});
+      const view=ctx.prepare(rows);
+      expect(view.some(m=>m.content.includes("old conclusion"))).toBe(true);
+      expect(view.at(-1)!.content).toContain("revised fact");
+      return;
+    }
+    throw Error("no fold opportunity");
+  });
+});

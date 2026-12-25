@@ -24,12 +24,12 @@ function ssePayloads(payloads) {
   ].join("\n");
 }
 
-function runCli(args, home) {
+function runCli(args, home, live) {
   return new Promise((resolve, reject) => {
     const child = spawn(nodeBin, [cliBin, ...args], {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, LYNN_LANG: "en", HOME: home, USERPROFILE: home, LYNN_HOME: path.join(home, ".lynn") },
+      env: { ...process.env, LYNN_LIVE_COMPACTION: live ? "1" : "0", LYNN_LANG: "en", HOME: home, USERPROFILE: home, LYNN_HOME: path.join(home, ".lynn") },
     });
     let stdout = "";
     let stderr = "";
@@ -54,7 +54,9 @@ function parseJsonLines(text) {
     });
 }
 
-async function main() {
+async function main(mode) {
+  const live = mode !== "legacy";
+  const fill = mode === "cuts" ? 14_000 : 35_000;
   await fs.access(cliBin).catch(() => fail(`CLI bundle missing at ${cliBin}; run npm run build:cli first.`));
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "lynn-cli-longrun-"));
   const dataDir = path.join(tmp, "data");
@@ -62,7 +64,7 @@ async function main() {
     const payload = [
       `long-run smoke file ${i}`,
       "This deliberately large payload forces runtime compaction during the agent loop.",
-      "x".repeat(35_000),
+      "x".repeat(fill),
       "",
     ].join("\n");
     await fs.writeFile(path.join(tmp, `file-${i}.txt`), payload, "utf8");
@@ -135,7 +137,7 @@ async function main() {
       "--data-dir",
       dataDir,
       "--json",
-    ], tmp);
+    ], tmp, live);
     if (result.code !== 0) fail(`long-run CLI exited ${result.code}`, `${result.stdout}\n${result.stderr}`);
     const events = parseJsonLines(result.stdout);
     const toolRequests = events.filter((event) => event.type === "code.tool.requested");
@@ -146,7 +148,17 @@ async function main() {
       fail("usage events did not preserve cache-hit tokens and duration", JSON.stringify(usageEvents.at(-1), null, 2));
     }
     const compactionEvents = events.filter((event) => event.type === "code.runtime.compacted");
-    if (summaryRequestCount === 0 || !compactionEvents.some(event => event.engine === "model")) {
+    if (live) {
+      const net = compactionEvents.filter(event => event.engine === "live-compact" && event.savedTokens > 0);
+      if (summaryRequestCount !== 0 || !net.length) fail("expected real in-band Live Compact savings");
+      const marker = mode === "cuts" ? "spine-checkpoint" : "[shadow:ingress:";
+      const peak = Math.max(...requestBodies.map(body=>body.messages.filter(m=>String(m.content).includes(marker)).length));
+      console.log(`[cli-longrun-smoke] ${mode} peak=${peak} requests=${requestCount} summaries=${summaryRequestCount}`);
+      if (mode === "ingress" && peak !== toolTurns) fail("expected all large tool results to be offloaded");
+      if (!requestBodies.some(body => body.messages.some(m => String(m.content).includes(marker)) &&
+          body.tools?.some(t => t.function?.name === "live_compact_context")))
+        fail("expected a projected checkpoint and an available recall tool on the wire");
+    } else if (summaryRequestCount === 0 || !compactionEvents.some(event => event.engine === "model")) {
       fail("expected model-backed summaries without consuming tool turns");
     }
     if (!compactionEvents.some((event) => event.messages > 0)) {
@@ -157,6 +169,16 @@ async function main() {
     const saved = [...events].reverse().find((event) => event.type === "session.saved");
     if (!saved?.path) fail("long-run CLI did not save a resumable session", result.stdout);
 
+    if (live) {
+      const { state } = JSON.parse(await fs.readFile(saved.path + ".penro/projection.json", "utf8"));
+      const cut = mode === "cuts" ? state.local[0] : Object.values(state.previews)[0];
+      const { createHash } = await import("node:crypto");
+      const file = createHash("sha256").update(cut.target).digest("hex") + ".json";
+      const {item, sha256} = JSON.parse(await fs.readFile(path.join(saved.path + ".penro", file), "utf8"));
+      if (item.target !== cut.target || !item.text.includes("x".repeat(fill)) ||
+          createHash("sha256").update(JSON.stringify(item)).digest("hex") !== sha256)
+        fail("expected a complete verified original behind the checkpoint");
+    }
     const sessionLines = (await fs.readFile(saved.path, "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
     const metadata = sessionLines.find((line) => line.type === "metadata")?.data;
     if (metadata?.maxSteps !== 30 || metadata?.maxStepsReached !== false) {
@@ -185,4 +207,6 @@ async function main() {
   process.stdout.write("[cli-longrun-smoke] long-run checkpoint/cache smoke passed\n");
 }
 
-await main();
+await main("legacy");
+await main("ingress");
+await main("cuts");
